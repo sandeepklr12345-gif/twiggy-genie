@@ -10,6 +10,7 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
+from observability import span, failures
 from catalog import Dish, Model, Point
 from commerce import Approval, Edit, Search, Tracking
 
@@ -126,7 +127,8 @@ def attach(app, handlers, permissions):
         request = server.request_context.request
         try:
             args = () if source is Empty else (params,)
-            value = await run_in_threadpool(handlers[name], request, *args)
+            with span("commerce." + name):
+                value = await run_in_threadpool(handlers[name], request, *args)
             if target is Results:
                 value = {"restaurants": value}
             elif target is Checkout:
@@ -135,6 +137,7 @@ def attach(app, handlers, permissions):
         except HTTPException as exc:
             raise ValueError(exc.detail) from None
         except Exception:
+            failures.labels("commerce").inc()
             # SDK reports exception messages to clients. Never pass through DB errors.
             raise RuntimeError("Commerce unavailable. Check cart or order before retrying.") from None
 

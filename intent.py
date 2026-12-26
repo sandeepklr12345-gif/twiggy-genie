@@ -1,4 +1,5 @@
 """Extract preferences only. The model never receives credentials or tool authority."""
+import asyncio
 import json
 import os
 import re
@@ -37,7 +38,9 @@ async def infer(text):
     if key := os.getenv("GENIE_LLM_KEY"):
         headers["Authorization"] = "Bearer " + key
     try:
-        async with httpx.AsyncClient(timeout=float(os.getenv("GENIE_LLM_TIMEOUT", "45")), trust_env=False) as client:
+        limit = float(os.getenv("GENIE_LLM_TIMEOUT", "45"))
+        async with asyncio.timeout(limit), httpx.AsyncClient(
+                timeout=httpx.Timeout(limit, connect=min(limit, 5)), trust_env=False) as client:
             response = await client.post(endpoint, headers=headers, json={
                 "model": os.getenv("GENIE_MODEL", "qwen2.5:7b"), "temperature": 0,
                 "max_tokens": 180, "response_format": {"type": "json_object"},
@@ -51,7 +54,7 @@ async def infer(text):
                     if isinstance(payload.get(field), str) and not payload[field].strip():
                         del payload[field]
             return Preferences.model_validate(payload), "model"
-    except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError):
+    except (ValueError, TypeError, KeyError, IndexError, TimeoutError, httpx.HTTPError):
         return Preferences(), "fallback"
 
 

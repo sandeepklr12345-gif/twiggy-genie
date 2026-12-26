@@ -68,7 +68,12 @@ def minute_now():
 
 
 def create_app():
-    engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
+    url = os.environ["DATABASE_URL"]
+    options = {}
+    if url.startswith("postgresql"):
+        options = dict(pool_pre_ping=True, pool_timeout=5, connect_args={
+            "connect_timeout": 5, "options": "-c statement_timeout=10000 -c lock_timeout=3000"})
+    engine = create_engine(url, hide_parameters=True, **options)
     metadata.create_all(engine)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_engine = engine
@@ -118,6 +123,8 @@ def create_app():
                 return JSONResponse({"detail": "Cross-site request"}, 403)
             if route in public and request.headers.get("content-type", "").split(";")[0] != "application/json":
                 return JSONResponse({"detail": "Expected JSON"}, 415)
+        if route == ("GET", "/metrics"):
+            return await call_next(request)  # Dedicated scrape token checked by the handler.
         if route not in public:
             if route not in permissions:
                 return JSONResponse({"detail": "Unknown route"}, 404)
@@ -200,4 +207,6 @@ def create_app():
     attach(app, install(app, engine, users, permissions), permissions)
     from genie import attach_chat
     attach_chat(app, permissions, public)
+    from observability import install as instrument
+    instrument(app, public, engine)
     return app

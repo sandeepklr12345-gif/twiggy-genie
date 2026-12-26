@@ -18,6 +18,7 @@ from pydantic import Field, ValidationError
 
 from catalog import Dish, Model, Point
 from intent import infer, parse
+from observability import span, failures
 
 
 class Turn(Model):
@@ -38,10 +39,11 @@ async def connection(request):
     transport = httpx.ASGITransport(app=request.app, client=request.client or ("unknown", 0))
     auth = request.headers.get("authorization")
     headers = {"Authorization": auth} if auth else {}
-    async with httpx.AsyncClient(transport=transport, headers=headers, trust_env=False) as client:
+    async with httpx.AsyncClient(transport=transport, headers=headers, trust_env=False, timeout=15) as client:
         async with streamable_http_client("http://twiggy/mcp", http_client=client) as (read, write, _):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                async with asyncio.timeout(8):
+                    await session.initialize()
                 yield session
 
 
@@ -55,7 +57,9 @@ def workflow(session, memory, profile, destination):
 
     async def tool(name, **args):
         emit("tool", name)
-        result = await session.call_tool(name, args)
+        with span("genie." + name):
+            async with asyncio.timeout(15):
+                result = await session.call_tool(name, args)
         if result.isError:
             raise StopTurn(result.content[0].text)
         return result.structuredContent
@@ -91,7 +95,10 @@ def workflow(session, memory, profile, destination):
             return finish("Which dish should I replace?")
         if text in {"hi", "hello", "something nice", "anything", "order food"}:
             return finish("What dish or cuisine would you like?")
-        guess, mode = await infer(text)
+        with span("genie.interpret"):
+            guess, mode = await infer(text)
+        if mode == "fallback":
+            failures.labels("provider").inc()
         emit("parser", mode)
         try:
             change = parse(text, guess).model_dump(exclude_unset=True)
@@ -244,6 +251,7 @@ def attach_chat(app, permissions, public):
                         memory.pop("pending", None)
                         yield {"event": "reply", "data": str(exc)}
             except Exception:
+                failures.labels("chat").inc()
                 memory.pop("pending", None)
                 yield {"event": "reply", "data": "Connection interrupted. Check order status before retrying."}
             finally:

@@ -48,7 +48,7 @@ $('#profile').onsubmit=async e=>{
  e.preventDefault();busy(true);
  const p=Object.fromEntries(new FormData(e.target));
  try{
- const res=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},
+ const res=await fetch('/api/eval/token',{signal:AbortSignal.timeout(15000),method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({city:'Bengaluru',budget:Number(p.budget),diet:p.diet,allergens:p.allergens.split(',').map(x=>x.trim()).filter(Boolean)})});
  if(!res.ok)throw Error();
  token=(await res.json()).token;destination={lat:+p.lat,lon:+p.lon};
@@ -61,7 +61,7 @@ $('#chat').onsubmit=async e=>{
  e.preventDefault();const message=msg.value.trim();if(!message)return;
  busy(true);msg.value='';line(message,'me');
  try{
- const res=await fetch('/api/genie',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message,destination})});
+ const res=await fetch('/api/genie',{signal:AbortSignal.timeout(240000),method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message,destination})});
  if(!res.ok)throw Error();
  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
  while(true){
