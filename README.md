@@ -27,7 +27,29 @@ Genie and external clients share search_restaurants, get_menu, add_to_cart, view
 
 ## Development
 
-Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The v1 importer is ready. The Streamable HTTP server is available at /mcp. Genie UI and measured intent results are pending.
+Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The v1 importer is ready. The Streamable HTTP server is available at /mcp. A local Genie demo is available at /genie. Measured intent results are pending.
+
+### Try Genie
+
+After [seeding the v1 catalogue and starting the server](#import-the-assessment-catalogue), open [Genie](http://127.0.0.1:8000/genie) and choose **Start new demo**. The page creates a fresh Bengaluru evaluator account with the chosen profile and delivery coordinates. It keeps the token in memory. Refreshing the page starts a new session.
+
+Try “Order spicy vegetarian food under 500”, “Make it two”, then “Swap for something less spicy”. Check the cart, total and ETA. Reply “yes” to place the current preview or “no” to leave the cart unsubmitted. Try “track order” and “cancel order” before preparation starts.
+
+The authenticated POST /api/genie endpoint takes `{"message":"order dosa","destination":{"lat":13.04221,"lon":77.61355}}` and streams newline-delimited JSON events (parser, tool, cart and reply). The LangGraph workflow uses the official MCP client with in-process HTTP transport to /mcp. Each operation passes through the same per-user checks as external clients. The UI renders event text without HTML interpolation. Replies stream by event, not token.
+
+### Optional model configuration
+
+The default interpreter uses rules and handles a limited vocabulary. For model-assisted extraction set GENIE_LLM_URL to a trusted OpenAI-compatible chat completions endpoint, GENIE_MODEL to its model ID and optionally GENIE_LLM_KEY in the server environment. For a local running Ollama instance with Qwen installed, use these PowerShell settings before starting Uvicorn.
+
+```powershell
+$env:GENIE_LLM_URL = 'http://127.0.0.1:11434/v1/chat/completions'
+$env:GENIE_MODEL = 'qwen2.5:7b'
+$env:GENIE_LLM_TIMEOUT = '45'
+```
+
+The provider receives the user's message for preference extraction. Use HTTPS for hosted providers. The model cannot invoke checkout, see restaurant descriptions or read confirmation IDs. Invalid model output or a provider timeout activates the rules fallback. The trace distinguishes model, rules and fallback. The automated chat tests disable the provider for repeatability.
+
+This demo manages a single selected dish with multiple portions. Session preferences and pending approvals expire from worker memory after 30 minutes idle. Use one worker. Restarting clears conversation state while the database retains carts and orders. The commerce service enforces its own five-minute preview expiry. Public deployment and multi-worker session storage are pending.
 
 ### Connect an MCP client
 
@@ -55,7 +77,7 @@ Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. Inspector and publ
 
 Run `python -m pytest -q` for the full SQLite suite. To repeat the commerce tests on PostgreSQL set EMPTY_TEST_DATABASE_URL to a **new disposable database** using the postgresql+psycopg driver and run `python -m pytest test_commerce.py -q`. This writes synthetic data. Use a new database for each run.
 
-The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 21 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests, 4 v1 tests and 1 MCP integration test. These runs do not measure success on the 40 supplied intents.
+The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 23 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests, 4 v1 tests and 1 MCP integration test. These runs do not measure success on the 40 supplied intents.
 
 ### Local API walkthrough
 
