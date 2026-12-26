@@ -186,4 +186,6 @@ def create_app():
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
         return {"revoked": True}
 
+    from commerce import install
+    install(app, engine, users, permissions)
     return app
