@@ -121,12 +121,20 @@ def create_app():
             if route not in permissions:
                 return JSONResponse({"detail": "Unknown route"}, 404)
             auth = request.headers.get("authorization")
+            if path == "/mcp":
+                origin = request.headers.get("origin")
+                if origin and origin != os.getenv("MCP_ALLOWED_ORIGIN"):
+                    return JSONResponse({"detail": "Origin denied"}, 403)
+                if not auth or len(request.headers.getlist("authorization")) != 1:
+                    return JSONResponse({"detail": "Bearer required"}, 401,
+                                        headers={"WWW-Authenticate": "Bearer"})
             raw = request.cookies.get(COOKIE, "") if auth is None else (
                 auth[7:] if auth[:7].lower() == "bearer " else "")
             request.state.key = digest(raw)
             user = await run_in_threadpool(lookup, request.state.key) if raw else None
             if not user:
-                return JSONResponse({"detail": "Unauthorized"}, 401)
+                return JSONResponse({"detail": "Unauthorized"}, 401,
+                                    headers={"WWW-Authenticate": "Bearer"})
             if user.role not in permissions[route] or (path == "/api/token" and auth is not None):
                 return JSONResponse({"detail": "Forbidden"}, 403)
             request.state.user = user
@@ -187,5 +195,6 @@ def create_app():
         return {"revoked": True}
 
     from commerce import install
-    install(app, engine, users, permissions)
+    from mcp_tools import attach
+    attach(app, install(app, engine, users, permissions), permissions)
     return app
