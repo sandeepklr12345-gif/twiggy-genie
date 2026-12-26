@@ -214,3 +214,9 @@ def install(app, engine, users, permissions):
     @route("cancel_order")
     def cancel(request: Request, order: Tracking):
         return read_order(request.state.user, order.order_id, True)
+
+    return {
+        "search_restaurants": search, "get_menu": menu, "add_to_cart": edit,
+        "view_cart": view, "preview_order": preview, "place_order": place,
+        "track_order": track, "cancel_order": cancel,
+    }
