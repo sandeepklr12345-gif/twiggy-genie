@@ -21,7 +21,7 @@ $headers = @{Authorization="Bearer $($result.token)"}
 Invoke-RestMethod "$base/api/me" -Headers $headers
 ```
 
-Each call creates a fresh evaluator. Use synthetic profiles only. The same bearer format is planned for /mcp. The transport is pending. Never publish live tokens.
+Each call creates a fresh evaluator. Use synthetic profiles only. Send the bearer to /mcp on each request. Cookie-only authentication is rejected there. Never publish live tokens.
 
 ## Access rules
 
