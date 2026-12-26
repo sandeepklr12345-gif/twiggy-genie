@@ -21,6 +21,7 @@ class Search(Model):
 
 
 class Edit(Model):
+    replace_dish: str | None = None
     dish: str
     quantity: int = Field(ge=0, le=30)
 
@@ -142,6 +143,9 @@ def install(app, engine, users, permissions):
         user = request.state.user
         with engine.begin() as db:
             items, _ = lock(db, user.id)
+            if change.replace_dish:
+                require(change.replace_dish in items and change.quantity, "Invalid replacement")
+                items.pop(change.replace_dish)
             if change.quantity:
                 items[change.dish] = change.quantity
             else:
