@@ -27,13 +27,35 @@ Genie and external clients share search_restaurants, get_menu, add_to_cart, view
 
 ## Development
 
-Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The v1 importer is ready. MCP transport, Genie UI and measured intent results are pending.
+Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The v1 importer is ready. The Streamable HTTP server is available at /mcp. Genie UI and measured intent results are pending.
+
+### Connect an MCP client
+
+1. Install the dependencies in [the setup guide](SECURITY_SETUP.md), then follow [the v1 import steps](#import-the-assessment-catalogue) to start the server. Use HTTPS for remote hosts.
+2. Request a fresh test credential from the same server. For local PowerShell use
+
+   ```powershell
+   $base = 'http://127.0.0.1:8000'
+   $body = '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+   $result = Invoke-RestMethod "$base/api/eval/token" -Method Post -ContentType application/json -Body $body
+   ```
+
+3. In MCP Inspector select Streamable HTTP via its proxy, enter `http://127.0.0.1:8000/mcp` and supply `Authorization: Bearer <token>` using the token field from the response. Do not include angle brackets. Keep the token out of URLs, source files and screenshots. The server authenticates every request. The credential expires after one hour. If the proxy sends an Origin header, set MCP_ALLOWED_ORIGIN to its exact trusted origin before startup. Browser origins are denied by default.
+4. Connect and list tools. Use the argument examples in the [walkthrough](#local-api-walkthrough) with the v1 IDs below. Search and menu return a restaurants array. Checkout returns result containing either an order or a second approval challenge. Treat an MCP isError response as a failed action.
+
+For the supplied data, try get_menu with `{"restaurant":"R001","destination":{"lat":13.04221,"lon":77.61355}}`, then add_to_cart with `{"dish":"D0001","quantity":1}`. Check view_cart and preview_order before requesting consent. A second evaluator token represents a new user.
+
+### Verify the protocol
+
+Run `python -m pytest test_mcp.py -q`. This launches an ephemeral Uvicorn server on loopback and uses the official Python SDK client over TCP. It initializes two clients, discovers typed tools, calls all eight, checks REST cart consistency, exercises second approval and rejects unauthorized, stale, expired and replayed requests. With TWIGGY_DATA set it uses the original catalogue. Otherwise it uses synthetic fixtures. For PostgreSQL set EMPTY_MCP_DATABASE_URL to a fresh disposable database, separate from other test databases.
+
+Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. Inspector and public deployment checks remain pending.
 
 ### Reproduce the commerce checks
 
 Run `python -m pytest -q` for the full SQLite suite. To repeat the commerce tests on PostgreSQL set EMPTY_TEST_DATABASE_URL to a **new disposable database** using the postgresql+psycopg driver and run `python -m pytest test_commerce.py -q`. This writes synthetic data. Use a new database for each run.
 
-The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 20 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests and 4 v1 tests. These runs do not measure success on the 40 supplied intents.
+The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 21 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests, 4 v1 tests and 1 MCP integration test. These runs do not measure success on the 40 supplied intents.
 
 ### Local API walkthrough
 
