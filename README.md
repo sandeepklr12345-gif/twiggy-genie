@@ -27,4 +27,30 @@ Genie and external clients share search_restaurants, get_menu, add_to_cart, view
 
 ## Development
 
-Start with [the identity service](SECURITY_SETUP.md). The ordering demo and measured evaluation results are pending.
+Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The assessment dataset adapter, MCP transport, Genie UI and measured intent results are pending.
+
+### Reproduce the commerce checks
+
+Run `python -m pytest -q` for the full SQLite suite. To repeat the commerce tests on PostgreSQL set EMPTY_TEST_DATABASE_URL to a **new disposable database** using the postgresql+psycopg driver and run `python -m pytest test_commerce.py -q`. This writes synthetic data. Use a new database for each run.
+
+The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. The SQLite suite passed 16 tests and the PostgreSQL 18 commerce run passed 5 tests. These runs do not measure success on the 40 supplied intents.
+
+### Local API walkthrough
+
+For a fresh local demo database, set DATABASE_URL as in the [setup guide](SECURITY_SETUP.md) and run `python -c "from test_commerce import sample; from sqlalchemy import create_engine; import os; sample.seed(create_engine(os.environ['DATABASE_URL']))"` once. Start the server and obtain the evaluator bearer as documented. Send JSON POST requests with that bearer under /api/.
+
+| Route | Example request |
+| --- | --- |
+| search_restaurants | `{"destination":{"lat":12.97,"lon":77.59},"cuisine":"Indian","veg":true,"max_price":300,"min_rating":4,"max_eta":30}` |
+| get_menu | `{"restaurant":"r","destination":{"lat":12.97,"lon":77.59}}` |
+| add_to_cart | `{"dish":"d","quantity":2}` sets the absolute quantity. Zero removes the line |
+| view_cart | `{}` |
+| preview_order | `{"lat":12.97,"lon":77.59}` |
+| place_order | After explicit approval send `{"confirmation_id":"<preview ID>"}` |
+| track_order or cancel_order | `{"order_id":"<order ID>"}` |
+
+A new preview replaces the old one. Any edit invalidates it. Approval expires after 300 seconds. Above ₹2,000 the first approval returns a new challenge instead of placing the order. Ask again and submit the replacement ID with confirm_high_value set to true. The profile budget is a hard cap. Cancellation closes when preparation starts, 20 seconds after placement. Tracking derives status from elapsed time without a background worker.
+
+### Dataset boundary
+
+`python catalog.py normalized.json` accepts one JSON object with restaurants and dishes arrays conforming to [the internal schema](catalog.py). It inserts into an empty catalogue in one transaction. The original assessment ZIP has not yet been inspected. Do not pass raw files directly. The current assumptions are whole rupees, spice from 0 to 5, exact allergen tags with basic plural normalization, daily IST opening intervals and straight-line travel at 20 km/h rounded up. A multi-item ETA uses the longest prep time plus travel. Restaurant descriptions are excluded. Validate allergen vocabulary, city names, availability fields and units against the supplied data before relying on these results.
