@@ -71,11 +71,17 @@ def parse(text, guess):
             prefs[tag] = True
     if "spicy" in text or "mild" in text:
         prefs["spicy"] = not re.search(r"(less spicy|not spicy|mild|non.spicy)", text)
+    # A venue such as Dosa Junction can serve desserts. Exclude the venue
+    # span before extracting dish names and cuisines.
+    if venue := re.search(r"\bfrom (.+?)(?:,|$)", text):
+        prefs["venue"] = venue[1]
+        text = text[:venue.start()] + text[venue.end():]
+        for key in ("dish", "cuisine"):
+            if prefs.get(key, "").lower() in venue[1]:
+                prefs.pop(key, None)
     for cuisine in ["south indian", "north indian", "chinese", "street food", "healthy", "seafood", "dessert"]:
         if cuisine in text:
             prefs["cuisine"] = "Desserts" if cuisine == "dessert" else cuisine
-    if venue := re.search(r"\bfrom (.+?)(?:,|$)", text):
-        prefs["venue"] = venue[1]
     avoid = set(prefs.get("avoid", []))
     for tag in ("tree nut", "nut", "peanut", "dairy", "milk", "egg", "soy", "shellfish", "gluten", "groundnut"):
         if re.search(r"(?:no |without |allergic to |avoid |no .*? or )" + tag + r"s?\b|\b" + tag + r"[- ]free", text):
