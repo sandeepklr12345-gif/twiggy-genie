@@ -36,8 +36,12 @@ class Restaurant(Point):
     opens: int = Field(ge=0, lt=1440)
     closes: int = Field(ge=0, le=1440)
     active: bool = True
+    snapshot: bool = False
+    price_band: int | None = Field(None, ge=1, le=4)
 
     def available(self, now):
+        if self.snapshot:
+            return self.active
         local = datetime.fromtimestamp(now, timezone(timedelta(hours=5, minutes=30)))
         minute = local.hour * 60 + local.minute
         if self.opens > self.closes:
@@ -61,13 +65,22 @@ class Dish(Model):
     allergens: list[str]
     price: int = Field(gt=0)
     prep: int = Field(gt=0)
+    rating: float | None = Field(None, ge=0, le=5)
     spice: int = Field(ge=0, le=5)
 
     def allowed(self, profile):
         diets = {"jain": self.jain and self.diet == "veg", "veg": self.diet == "veg",
                  "eggetarian": self.diet != "nonveg", "nonveg": True}
         def tags(values):
-            return {v.strip().casefold().removesuffix("s") for v in values}
+            aliases = {"milk": "dairy", "groundnut": "peanut", "soya": "soy",
+                       "treenut": "tree_nut", "prawn": "shellfish", "shrimp": "shellfish"}
+            result = set()
+            for value in values:
+                tag = value.strip().casefold().replace("-", "_").replace(" ", "_").removesuffix("s")
+                if tag == "nut":
+                    result.update({"peanut", "tree_nut"})
+                result.add(aliases.get(tag, tag))
+            return result
         return diets[profile["diet"]] and not tags(self.allergens) & tags(profile["allergens"])
 
 
