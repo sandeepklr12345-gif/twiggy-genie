@@ -121,9 +121,9 @@ def create_app():
             if route not in permissions:
                 return JSONResponse({"detail": "Unknown route"}, 404)
             auth = request.headers.get("authorization")
-            if path == "/mcp":
+            if path in {"/mcp", "/api/genie"}:
                 origin = request.headers.get("origin")
-                if origin and origin != os.getenv("MCP_ALLOWED_ORIGIN"):
+                if origin and path == "/mcp" and origin != os.getenv("MCP_ALLOWED_ORIGIN"):
                     return JSONResponse({"detail": "Origin denied"}, 403)
                 if not auth or len(request.headers.getlist("authorization")) != 1:
                     return JSONResponse({"detail": "Bearer required"}, 401,
@@ -197,4 +197,6 @@ def create_app():
     from commerce import install
     from mcp_tools import attach
     attach(app, install(app, engine, users, permissions), permissions)
+    from genie import attach_chat
+    attach_chat(app, permissions, public)
     return app
