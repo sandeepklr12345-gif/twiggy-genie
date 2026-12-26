@@ -45,7 +45,12 @@ async def infer(text):
                              {"role": "user", "content": text}]})
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
-            return Preferences.model_validate(json.loads(content)), "model"
+            payload = json.loads(content)
+            if isinstance(payload, dict):
+                for field in ("dish", "venue", "cuisine"):
+                    if isinstance(payload.get(field), str) and not payload[field].strip():
+                        del payload[field]
+            return Preferences.model_validate(payload), "model"
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError):
         return Preferences(), "fallback"
 
