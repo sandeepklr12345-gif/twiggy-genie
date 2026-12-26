@@ -98,7 +98,7 @@ class Catalog(Model):
         return self
 
     def seed(self, engine):
-        schema.create_all(engine)
+        schema.create_all(engine, tables=[restaurants, dishes])
         with engine.begin() as db:
             db.execute(restaurants.insert(), [dict(id=r.id, data=r.model_dump()) for r in self.restaurants])
             db.execute(dishes.insert(), [dict(id=d.id, restaurant=d.restaurant, data=d.model_dump())

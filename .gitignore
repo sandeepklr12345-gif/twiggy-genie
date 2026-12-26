@@ -13,3 +13,7 @@ __pycache__/
 node_modules/
 .next/
 *.log
+*.enc
+*.partial
+backups/
+*.dump
