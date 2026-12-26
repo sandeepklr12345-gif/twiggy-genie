@@ -1,0 +1,17 @@
+[Unit]
+Description=Twiggy API and Genie
+After=network-online.target
+
+[Service]
+User=twiggy
+EnvironmentFile=/etc/twiggy/app.env
+WorkingDirectory=/srv/twiggy
+ExecStart=/usr/bin/python3 /srv/twiggy/release.py run
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

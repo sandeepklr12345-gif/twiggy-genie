@@ -1,0 +1,34 @@
+groups:
+  - name: twiggy
+    rules:
+      - record: twiggy:route_p95_seconds:5m
+        expr: histogram_quantile(0.95, sum by (le, route) (rate(twiggy_duration_seconds_bucket[5m])))
+      - alert: TwiggyErrorSpike
+        expr: |
+          (sum(rate(twiggy_requests_total{status=~"5.."}[5m])) / sum(rate(twiggy_requests_total[5m])) > 0.05)
+          and sum(increase(twiggy_requests_total{status=~"5.."}[5m])) >= 3
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of Twiggy requests failed in the last five minutes
+      - alert: TwiggySlowAPI
+        expr: twiggy:route_p95_seconds:5m{route=~"/api/.*|/mcp",route!="/api/genie"} > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.route }} p95 exceeded two seconds"
+      - alert: TwiggyProviderDegraded
+        expr: sum(increase(twiggy_failures_total[5m])) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: At least three upstream or chat failures in five minutes
+      - alert: TwiggyDown
+        expr: up{job="twiggy"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Twiggy metrics scrape has failed for one minute

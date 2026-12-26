@@ -1,0 +1,13 @@
+[Unit]
+Description=Encrypted Twiggy database backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=twiggy
+UMask=0077
+EnvironmentFile=/etc/twiggy/backup.env
+WorkingDirectory=/srv/twiggy
+ExecStart=/usr/bin/python3 /srv/twiggy/release.py backup
+TimeoutStartSec=360
+NoNewPrivileges=true
