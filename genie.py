@@ -1,0 +1,258 @@
+"""One LangGraph run per authenticated chat turn, with MCP as the commerce boundary."""
+import asyncio
+import json
+import re
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import TypedDict
+
+import httpx
+from fastapi import Request
+from fastapi.responses import FileResponse, StreamingResponse
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from pydantic import Field, ValidationError
+
+from catalog import Dish, Model, Point
+from intent import infer, parse
+
+
+class Turn(Model):
+    message: str = Field(max_length=600)
+    destination: Point
+
+
+class State(TypedDict, total=False):
+    text: str
+    next_node: str
+    quantity: int
+    swap: bool
+
+
+@asynccontextmanager
+async def connection(request):
+    # In-process HTTP keeps credentials on this server, independent of incoming Host.
+    transport = httpx.ASGITransport(app=request.app, client=request.client or ("unknown", 0))
+    auth = request.headers.get("authorization")
+    headers = {"Authorization": auth} if auth else {}
+    async with httpx.AsyncClient(transport=transport, headers=headers, trust_env=False) as client:
+        async with streamable_http_client("http://twiggy/mcp", http_client=client) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                yield session
+
+
+class StopTurn(Exception):
+    pass
+
+
+def workflow(session, memory, profile, destination):
+    def emit(kind, value):
+        get_stream_writer()({"event": kind, "data": value})
+
+    async def tool(name, **args):
+        emit("tool", name)
+        result = await session.call_tool(name, args)
+        if result.isError:
+            raise StopTurn(result.content[0].text)
+        return result.structuredContent
+
+    def finish(text):
+        emit("reply", text)
+        return {"next_node": END}
+
+    async def decide(state):
+        text = state["text"]
+        if text in {"yes", "confirm", "haan", "yes please"}:
+            if memory.get("pending") and memory.get("destination") == destination:
+                return {"next_node": "checkout"}
+            memory.pop("pending", None)
+            return finish("There is no current approval. Would you like to preview the cart?")
+        memory.pop("pending", None)
+        if text in {"no", "stop", "no thanks"}:
+            return finish("Nothing ordered. Your cart is unchanged.")
+        if text in {"track", "track order", "where is my order", "cancel order"}:
+            if not memory.get("order"):
+                return finish("There is no recent order in this session.")
+            name = "cancel_order" if text == "cancel order" else "track_order"
+            order = await tool(name, order_id=memory["order"])
+            return finish(f"Order {order['order_id']} · {order['status']}")
+        if text in {"cart", "view cart", "preview", "checkout"}:
+            cart = await tool("view_cart")
+            emit("cart", cart)
+            if not cart["items"] or text in {"cart", "view cart"}:
+                return finish(f"Cart total ₹{cart['total']}.")
+            return {"next_node": "preview"}
+        swap = bool(re.search(r"\b(swap|replace|less spicy|milder)\b", text))
+        if swap and not memory.get("selected"):
+            return finish("Which dish should I replace?")
+        if text in {"hi", "hello", "something nice", "anything", "order food"}:
+            return finish("What dish or cuisine would you like?")
+        guess, mode = await infer(text)
+        emit("parser", mode)
+        try:
+            change = parse(text, guess).model_dump(exclude_unset=True)
+        except ValidationError:
+            return finish("Could you check the quantity, budget and delivery time?")
+        if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
+            return finish("Would you like to search for a dish, edit the cart or preview it?")
+        old = memory.get("prefs", {})
+        prefs = {**old, **change}
+        prefs["avoid"] = sorted(set(old.get("avoid", [])) | set(change.get("avoid", [])))
+        for flag in ["veg", "jain"]:
+            prefs[flag] = old.get(flag, False) or change.get(flag, False)
+        if swap:
+            prefs.pop("dish", None)
+            if " for " in text or " with " in text:
+                target = re.split(r" for | with ", text)[-1]
+                replacement = parse(target, type(guess)()).dish
+                if replacement:
+                    prefs["dish"] = replacement
+            if "milder" in text:
+                prefs["spicy"] = False
+        if re.match(r"make it\b", text) and not memory.get("selected"):
+            return finish("Which dish should I add?")
+        if not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
+                or "spicy" in prefs or prefs.get("budget")):
+            return finish("What dish or cuisine would you like?")
+        memory["prefs"] = prefs
+        return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap}
+
+    async def select(state):
+        prefs = memory["prefs"]
+        current = memory.get("selected")
+        qty = state["quantity"]
+        budget = min(profile["budget"], prefs.get("budget", profile["budget"]))
+        if current and state["text"].startswith("make it"):
+            total = qty * current["price"]
+            if total > budget:
+                return finish(f"That would cost ₹{total}, above ₹{budget}. Would you like fewer portions?")
+            prefs["dish"] = current["name"]
+        cart = await tool("view_cart")
+        if cart["items"] and (not current or [x["id"] for x in cart["items"]] != [current["id"]]):
+            emit("cart", cart)
+            return finish("Your cart changed elsewhere. Would you like to preview it?")
+        query = dict(destination=destination, veg=bool(prefs.get("veg") or prefs.get("jain")),
+                     min_spice=4 if prefs.get("spicy") else 0)
+        if prefs.get("minutes"):
+            query["max_eta"] = prefs["minutes"]
+        if prefs.get("cuisine"):
+            query["cuisine"] = prefs["cuisine"]
+        results = await tool("search_restaurants", **query)
+        allowed = {"diet": "jain" if prefs.get("jain") else profile["diet"],
+                   "allergens": profile["allergens"] + prefs["avoid"]}
+        matches = []
+        for restaurant in results["restaurants"]:
+            if prefs.get("venue", "").casefold() not in restaurant["name"].casefold():
+                continue
+            for row in restaurant["menu"]:
+                food = Dish(**{k: v for k, v in row.items() if k != "eta"})
+                if not food.allowed(allowed) or food.price * qty > budget:
+                    continue
+                if prefs.get("dish", "").casefold() not in food.name.casefold():
+                    continue
+                if state["swap"] and food.id == current["id"]:
+                    continue
+                if prefs.get("spicy") is False and food.spice > (
+                        current["spice"] - 1 if current and state["swap"] else 2):
+                    continue
+                if current and state["text"].startswith("make it") and food.id != current["id"]:
+                    continue
+                matches.append((row, restaurant["name"]))
+        if not matches:
+            for field in ("dish", "venue", "cuisine"):
+                prefs.pop(field, None)
+            return finish("No eligible match within your constraints. Which alternative should I try?")
+        item, venue = min(matches, key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
+        args = dict(dish=item["id"], quantity=qty)
+        if cart["items"]:
+            args["replace_dish"] = current["id"]
+        updated = await tool("add_to_cart", **args)
+        memory.update(selected=item, venue=venue)
+        emit("cart", updated)
+        emit("reply", f"{venue} · {item['diet']} · spice {item['spice']}/5. "
+             f"Fastest eligible match within ₹{budget}.")
+        return {"next_node": "preview"}
+
+    def prompt(pending):
+        summary = pending["summary"]
+        memory.update(pending=pending, destination=destination)
+        emit("cart", summary)
+        lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in summary["items"])
+        question = "Above ₹2,000. Confirm again" if pending.get("challenge") else "Place this order"
+        return finish(f"{lines} · ₹{summary['total']} · {summary['eta']} min. {question}? Reply yes or no.")
+
+    async def preview(state):
+        return prompt(await tool("preview_order", **destination))
+
+    async def checkout(state):
+        pending = memory.pop("pending")
+        result = (await tool("place_order", confirmation_id=pending["confirmation_id"],
+                             confirm_high_value=pending.get("challenge", False)))["result"]
+        if result.get("challenge"):
+            return prompt(result)
+        memory.clear()
+        memory["order"] = result["order_id"]
+        emit("cart", {"items": [], "total": 0})
+        return finish(f"Order {result['order_id']} placed for ₹{result['total']}.")
+
+    graph = StateGraph(State)
+    for node in (decide, select, preview, checkout):
+        graph.add_node(node.__name__, node)
+        graph.add_conditional_edges(node.__name__, lambda state: state["next_node"])
+    graph.add_edge(START, "decide")
+    return graph.compile()
+
+
+def attach_chat(app, permissions, public):
+    memories = {}
+    busy = set()
+    public.add(("GET", "/genie"))
+    permissions["POST", "/api/genie"] = {"customer", "evaluator"}
+
+    @app.get("/genie")
+    def page():
+        return FileResponse(Path(__file__).with_name("genie.html"))
+
+    @app.post("/api/genie")
+    async def chat(request: Request, turn: Turn):
+        key = request.state.key
+
+        async def events():
+            if key in busy:
+                yield {"event": "reply", "data": "Please finish the previous turn first."}
+                return
+            busy.add(key)
+            now = time.monotonic()
+            for token in list(memories):
+                if token not in busy and memories[token]["last"] + 1800 < now:
+                    del memories[token]
+            memory = memories.setdefault(key, {})
+            memory["last"] = now
+            try:
+                async with connection(request) as session:
+                    agent = workflow(session, memory, request.state.user.profile,
+                                     turn.destination.model_dump())
+                    try:
+                        async for event in agent.astream(
+                                {"text": turn.message.casefold().strip(" .!?")}, stream_mode="custom"):
+                            yield event
+                    except StopTurn as exc:
+                        memory.pop("pending", None)
+                        yield {"event": "reply", "data": str(exc)}
+            except Exception:
+                memory.pop("pending", None)
+                yield {"event": "reply", "data": "Connection interrupted. Check order status before retrying."}
+            finally:
+                memory["last"] = time.monotonic()
+                busy.discard(key)
+
+        async def stream():
+            async for event in events():
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+
+        return StreamingResponse(stream(), media_type="application/x-ndjson",
+                                 headers={"X-Accel-Buffering": "no"})
