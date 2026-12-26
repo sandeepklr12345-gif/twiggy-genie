@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genie · Twiggy</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf7f0;color:#183b30;font:16px/1.5 system-ui}
+main{max-width:1080px;margin:auto;padding:4vw}header,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:34px;letter-spacing:-2px;margin:0}b{color:#b84219}
+section{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin:20px 0}
+article,aside{background:white;border:1px solid #e6e1d6;border-radius:22px;padding:22px;min-width:0}
+#thread{height:48vh;overflow:auto;overflow-wrap:anywhere}p{padding:12px 16px;background:#f1f5ee;border-radius:16px;width:fit-content;max-width:90%;margin:8px 0}
+.me{background:#174536;color:white;margin-left:auto}small{display:block;color:#6c655c;font:13px/1.8 monospace}
+button,input,select{font:inherit;padding:10px 14px;border:1px solid #ddd8cb;border-radius:12px;background:white;color:inherit}
+button{background:#b84219;color:white;cursor:pointer;border:0}button:disabled{opacity:.45}input{min-width:0;width:128px}
+#message{flex:1;width:100%}label{font-size:13px}label>*{display:block}h2{margin:0 0 14px}
+#cart{white-space:pre-line}details{margin:16px 0}summary{cursor:pointer}#profile{padding-top:12px}
+@media(max-width:720px){section{grid-template-columns:1fr}article,aside{padding:14px}#thread{height:42vh}}
+</style>
+<main>
+<header><h1>twiggy<b>.</b> Genie</h1><span>Bengaluru · Simulated orders</span></header>
+<details open><summary>Demo preferences and delivery point</summary>
+<form id="profile">
+<label>Diet<select name="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select></label>
+<label>Allergens, comma separated<input name="allergens" value="peanut"></label>
+<label>Budget ₹<input name="budget" required type="number" min="1" value="500"></label>
+<label>Latitude<input name="lat" required type="number" step="any" min="-90" max="90" value="13.04221"></label>
+<label>Longitude<input name="lon" required type="number" step="any" min="-180" max="180" value="77.61355"></label>
+<button>Start new demo</button></form></details>
+<section><article><div id="thread" aria-live="polite"><p>Start a demo, then try “Something spicy under ₹300 in 30 minutes”.</p></div>
+<form id="chat"><input id="message" placeholder="Ask Genie…" aria-label="Message" maxlength="600" required disabled><button disabled>Send</button></form>
+</article><aside><h2>Your cart</h2><div id="cart">Your cart is empty.</div><hr><small id="status">Start a demo to connect</small></aside></section>
+</main>
+<script>
+const $=s=>document.querySelector(s), thread=$('#thread'), msg=$('#message');
+let token, destination;
+function line(text,kind='reply'){
+ const el=document.createElement(kind==='tool'?'small':'p');
+ el.className=kind;el.textContent=text;thread.append(el);thread.scrollTop=thread.scrollHeight;
+}
+function cart(data){
+ $('#cart').textContent=data.items.length?data.items.map(x=>x.quantity+' × '+x.name+' · ₹'+x.quantity*x.price).join('\n')+'\n\nTotal ₹'+data.total:'Your cart is empty.';
+}
+function busy(active){
+ $('#profile button').disabled=active;
+ msg.disabled=$('#chat button').disabled=active||!token;
+ if(!active&&token)msg.focus();
+}
+$('#profile').onsubmit=async e=>{
+ e.preventDefault();busy(true);
+ const p=Object.fromEntries(new FormData(e.target));
+ try{
+ const res=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({city:'Bengaluru',budget:Number(p.budget),diet:p.diet,allergens:p.allergens.split(',').map(x=>x.trim()).filter(Boolean)})});
+ if(!res.ok)throw Error();
+ token=(await res.json()).token;destination={lat:+p.lat,lon:+p.lon};
+ thread.replaceChildren();cart({items:[]});$('details').open=false;
+ $('#status').textContent=p.diet+' · ₹'+p.budget+' budget · avoiding '+(p.allergens||'nothing specified');
+ line('What would you like to eat?');
+ }catch{line('Could not start a session. Check preferences and try again.')}finally{busy(false)}
+};
+$('#chat').onsubmit=async e=>{
+ e.preventDefault();const message=msg.value.trim();if(!message)return;
+ busy(true);msg.value='';line(message,'me');
+ try{
+ const res=await fetch('/api/genie',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message,destination})});
+ if(!res.ok)throw Error();
+ const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
+ while(true){
+ const {done,value}=await reader.read();if(done)break;buffer+=value;
+ const rows=buffer.split('\n');buffer=rows.pop();
+ for(const row of rows){
+ const {event,data}=JSON.parse(row);
+ if(event==='cart')cart(data);
+ if(event==='tool')line('↳ '+data.replaceAll('_',' '),'tool');
+ if(event==='reply')line(data);
+ if(event==='parser')line('Interpreter · '+data,'tool');
+ }}
+ }catch{line('Chat interrupted. Check your order before retrying.')}finally{busy(false)}
+};
+</script></html>
