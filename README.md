@@ -44,10 +44,10 @@ The default interpreter uses rules and handles a limited vocabulary. For model-a
 ```powershell
 $env:GENIE_LLM_URL = 'http://127.0.0.1:11434/v1/chat/completions'
 $env:GENIE_MODEL = 'qwen2.5:7b'
-$env:GENIE_LLM_TIMEOUT = '45'
+$env:GENIE_LLM_TIMEOUT = '180'
 ```
 
-The provider receives the user's message for preference extraction. Use HTTPS for hosted providers. The model cannot invoke checkout, see restaurant descriptions or read confirmation IDs. Invalid model output or a provider timeout activates the rules fallback. The trace distinguishes model, rules and fallback. The automated chat tests disable the provider for repeatability.
+The provider receives the user's message for preference extraction. Use HTTPS for hosted providers. The model cannot invoke checkout, see restaurant descriptions or read confirmation IDs. Invalid model output or a provider timeout activates the rules fallback. The trace distinguishes model, rules and fallback. The automated conversation tests use rules, and a separate provider test uses mocked responses. A live CPU run with Qwen 2.5 7B and a 180-second cold-start timeout produced an unsubmitted ₹272 preview for spicy vegetarian food under ₹300 without peanuts. The model initially returned an empty dish name. The parser now treats blank optional names as absent while rejecting unknown fields.
 
 This demo manages a single selected dish with multiple portions. Session preferences and pending approvals expire from worker memory after 30 minutes idle. Use one worker. Restarting clears conversation state while the database retains carts and orders. The commerce service enforces its own five-minute preview expiry. Public deployment and multi-worker session storage are pending.
 
@@ -77,7 +77,7 @@ Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. Inspector and publ
 
 Run `python -m pytest -q` for the full SQLite suite. To repeat the commerce tests on PostgreSQL set EMPTY_TEST_DATABASE_URL to a **new disposable database** using the postgresql+psycopg driver and run `python -m pytest test_commerce.py -q`. This writes synthetic data. Use a new database for each run.
 
-The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 23 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests, 4 v1 tests and 1 MCP integration test. These runs do not measure success on the 40 supplied intents.
+The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 24 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests, 4 v1 tests and 1 MCP integration test. These runs do not measure success on the 40 supplied intents.
 
 ### Local API walkthrough
 
