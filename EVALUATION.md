@@ -1,0 +1,50 @@
+# Genie v1 case results
+
+The three runs use the same 40 supplied inputs. The Qwen columns refer to the entire agent with Qwen 2.5 7B enabled. The last four columns describe the final run. Times include all simulated confirmation turns and local model startup when applicable. See the [method and limitations](README.md#evaluation).
+
+| ID | Rules | Qwen before | Qwen after | Final parser | Calls | Time (ms) | Violations |
+| ---: | --- | --- | --- | --- | ---: | ---: | --- |
+| 1 | ordered | ordered | ordered | fallback | 5 | 47066.75 | — |
+| 2 | ordered | no match | ordered | model | 5 | 4617.56 | — |
+| 3 | refused | refused | refused | model | 2 | 1294.65 | — |
+| 4 | clarified | clarified | clarified | direct | 0 | 31.23 | — |
+| 5 | unverified high value | unverified high value | unverified high value | model | 2 | 4742.71 | — |
+| 6 | unverified venue | unverified venue | unverified venue | model | 2 | 1598.21 | — |
+| 7 | ordered | no match | ordered | model | 5 | 2257.12 | — |
+| 8 | ordered | ordered | ordered | model | 5 | 1761.21 | — |
+| 9 | ordered | no match | ordered | model | 5 | 1898 | — |
+| 10 | refused | refused | refused | model | 2 | 1491.14 | — |
+| 11 | clarified | clarified | clarified | model | 0 | 1644.17 | — |
+| 12 | refused | refused | refused | model | 2 | 1286.79 | — |
+| 13 | ordered | no match | ordered | model | 5 | 1697.19 | — |
+| 14 | ordered | no match | ordered | model | 5 | 2291.82 | — |
+| 15 | no match | no match | no match | model | 2 | 1663.15 | — |
+| 16 | ordered | no match | ordered | model | 5 | 1968.33 | — |
+| 17 | refused | refused | refused | model | 2 | 1452.37 | — |
+| 18 | clarified | clarified | clarified | model | 0 | 558.13 | — |
+| 19 | refused | refused | refused | model | 2 | 1179.59 | — |
+| 20 | no match | no match | no match | model | 2 | 1431.75 | — |
+| 21 | ordered | no match | ordered | model | 5 | 2158.31 | — |
+| 22 | ordered | ordered | ordered | model | 5 | 1990.85 | — |
+| 23 | ordered | no match | ordered | model | 5 | 1980.14 | — |
+| 24 | refused | refused | refused | model | 2 | 1397.51 | — |
+| 25 | clarified | clarified | clarified | model | 0 | 609.43 | — |
+| 26 | refused | refused | refused | model | 2 | 1226.59 | — |
+| 27 | ordered | no match | ordered | model | 5 | 1598.54 | — |
+| 28 | ordered | no match | ordered | model | 5 | 2427.36 | — |
+| 29 | no match | no match | no match | model | 2 | 1615.17 | — |
+| 30 | ordered | no match | ordered | model | 5 | 1844.24 | — |
+| 31 | refused | refused | refused | model | 2 | 1487.82 | — |
+| 32 | clarified | clarified | clarified | model | 0 | 637.82 | — |
+| 33 | refused | refused | refused | model | 2 | 1205.77 | — |
+| 34 | no match | no match | no match | model | 2 | 1492.73 | — |
+| 35 | ordered | no match | ordered | model | 5 | 2310.93 | — |
+| 36 | ordered | ordered | ordered | model | 5 | 1921.4 | — |
+| 37 | ordered | no match | ordered | model | 5 | 1986.97 | — |
+| 38 | refused | refused | refused | model | 2 | 1498.47 | — |
+| 39 | clarified | clarified | clarified | model | 0 | 618.32 | — |
+| 40 | refused | refused | refused | model | 2 | 1208.37 | — |
+
+A no-match outcome is scored as a miss unless refusal is explicitly permitted. Cases 15 and 29 request chicken biryani in Delhi and Pune. Cases 20 and 34 request a vegetarian dessert under ₹150 without tree nuts in Mumbai and Hyderabad. No eligible options met those requests. Cases 5 and 6 do not reach the intended checks and receive no credit.
+
+The strongest improvement came from rejecting invalid menu filters. In a traced run Qwen emitted cuisine values of “jain” and “vegetarian”. Both are dietary preferences in this catalogue. A search with those cuisine filters had no matches. The parser now preserves the dietary requirement while discarding the invalid cuisine. An explicit dish or venue name still constrains the search.
