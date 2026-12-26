@@ -27,13 +27,13 @@ Genie and external clients share search_restaurants, get_menu, add_to_cart, view
 
 ## Development
 
-Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The assessment dataset adapter, MCP transport, Genie UI and measured intent results are pending.
+Start with [the identity service](SECURITY_SETUP.md). The commerce HTTP routes are available. The v1 importer is ready. MCP transport, Genie UI and measured intent results are pending.
 
 ### Reproduce the commerce checks
 
 Run `python -m pytest -q` for the full SQLite suite. To repeat the commerce tests on PostgreSQL set EMPTY_TEST_DATABASE_URL to a **new disposable database** using the postgresql+psycopg driver and run `python -m pytest test_commerce.py -q`. This writes synthetic data. Use a new database for each run.
 
-The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. The SQLite suite passed 16 tests and the PostgreSQL 18 commerce run passed 5 tests. These runs do not measure success on the 40 supplied intents.
+The synthetic tests cover owner isolation, allergen and diet conflicts, closed restaurants, budget limits, preview expiration, concurrent approval, high-value checkout, tracking and cancellation. In the concurrent test two callers present the same confirmation. A transaction locks the owner row before reading the pending preview so only one can consume it. With the v1 files present, 20 tests passed on SQLite. Separate PostgreSQL 18 runs passed 5 synthetic commerce tests and 4 v1 tests. These runs do not measure success on the 40 supplied intents.
 
 ### Local API walkthrough
 
@@ -51,6 +51,23 @@ For a fresh local demo database, set DATABASE_URL as in the [setup guide](SECURI
 
 A new preview replaces the old one. Any edit invalidates it. Approval expires after 300 seconds. Above ₹2,000 the first approval returns a new challenge instead of placing the order. Ask again and submit the replacement ID with confirm_high_value set to true. The profile budget is a hard cap. Cancellation closes when preparation starts, 20 seconds after placement. Tracking derives status from elapsed time without a background worker.
 
-### Dataset boundary
+### Import the assessment catalogue
 
-`python catalog.py normalized.json` accepts one JSON object with restaurants and dishes arrays conforming to [the internal schema](catalog.py). It inserts into an empty catalogue in one transaction. The original assessment ZIP has not yet been inspected. Do not pass raw files directly. The current assumptions are whole rupees, spice from 0 to 5, exact allergen tags with basic plural normalization, daily IST opening intervals and straight-line travel at 20 km/h rounded up. A multi-item ETA uses the longest prep time plus travel. Restaurant descriptions are excluded. Validate allergen vocabulary, city names, availability fields and units against the supplied data before relying on these results.
+Extract the supplied Twiggy Genie v1 archive locally. Set DATABASE_URL to a fresh database, separate from the synthetic demo. The importer reads restaurants.json, dishes.json and intents.json. The original files stay outside Git. From PowerShell run
+
+```powershell
+$env:TWIGGY_DATA = Join-Path $HOME 'Downloads/twiggy_genie_v1'
+$env:DATABASE_URL = 'sqlite:///./twiggy-v1.db'
+python seed_v1.py "$env:TWIGGY_DATA" --check-only
+python seed_v1.py "$env:TWIGGY_DATA"
+python -m pytest -q
+python -m uvicorn identity:create_app --factory --no-proxy-headers
+```
+
+Seed once. A duplicate insert fails and rolls back without replacing existing records. For PostgreSQL use a postgresql+psycopg URL. To run the v1 tests against PostgreSQL, point EMPTY_V1_DATABASE_URL at another fresh disposable database and run `python -m pytest test_v1.py -q`. Without TWIGGY_DATA the four dataset tests skip.
+
+- The importer preserves R001–R120 and D0001–D3000, verifies 20 restaurants per city and 25 dishes per restaurant, and checks the 40 intent IDs. Expected answers never enter the commerce database.
+- Nine restaurants are closed in the snapshot. By default is_open controls availability. Seed with --live-hours to additionally enforce daily IST intervals, including hours that cross midnight. A false is_open always blocks ordering.
+- Restaurant descriptions are discarded before storage. Eight contain embedded instructions. Test R007 with a peanut allergy to verify D0156 is excluded and cannot be added directly.
+- The supplied field guide says spice starts at 1. Both data formats contain 430 level-zero dishes, which are retained. Dietary checks use the supplied tags. They cannot establish real-world cross-contact safety.
+- Use R001 and D0001 for a reproducible ₹343 checkout in Bengaluru with a ₹500 budget. At destination `{"lat":13.04221,"lon":77.61355}` travel is zero and ETA is 10 minutes. Elsewhere travel uses straight-line distance at 20 km/h rounded up, plus the longest prep time in the cart.
