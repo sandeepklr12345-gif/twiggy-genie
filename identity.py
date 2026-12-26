@@ -71,6 +71,7 @@ def create_app():
     engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
     metadata.create_all(engine)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.db_engine = engine
     dummy = hasher.hash(secrets.token_urlsafe())
     buckets = {}
     lock = Lock()
