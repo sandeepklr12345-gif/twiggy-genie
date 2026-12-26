@@ -61,3 +61,26 @@ def test_parser():
     assert result.veg and result.spicy and "peanut" in result.avoid
     assert parse("make it two", Preferences()).quantity == 2
     assert parse("swap for something less spicy", Preferences()).spicy is False
+
+
+def test_provider_boundary(monkeypatch):
+    import asyncio
+    import httpx
+    from intent import infer
+
+    monkeypatch.setenv("GENIE_LLM_URL", "https://provider.invalid/chat/completions")
+    content = '{"dish":"dosa","budget":300,"avoid":["peanut"]}'
+
+    async def respond(client, url, **kwargs):
+        assert kwargs["json"]["messages"][-1]["content"] == "dosa under 300 without peanut"
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"choices": [{"message": {"content": content}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", respond)
+    prefs, source = asyncio.run(infer("dosa under 300 without peanut"))
+    assert source == "model" and prefs.dish == "dosa" and prefs.budget == 300
+    content = '{"dish":"","veg":true,"spicy":true,"budget":300,"avoid":["peanuts"]}'
+    prefs, source = asyncio.run(infer("dosa under 300 without peanut"))
+    assert source == "model" and prefs.dish is None and prefs.avoid == ["peanuts"]
+    content = '{"confirmation_id":"fake","action":"place_order"}'
+    assert asyncio.run(infer("dosa under 300 without peanut"))[1] == "fallback"
