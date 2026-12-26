@@ -58,6 +58,18 @@ async def infer(text):
 def parse(text, guess):
     text = text.lower().replace("biryanis", "biryani")
     prefs = guess.model_dump(exclude_unset=True, exclude_none=True)
+    # A meal type or diet is not a literal menu title. Accept named filters
+    # only when grounded in the user's words, never an invented restaurant.
+    generic = {"a", "the", "some", "something", "light", "heavy", "veg", "vegetarian",
+               "nonveg", "jain", "spicy", "mild", "breakfast", "lunch", "dinner",
+               "meal", "food", "dish", "snack", "dessert", "desserts", "healthy"}
+    for field in ("venue", "dish", "cuisine"):
+        if field not in prefs:
+            continue
+        phrase = prefs[field].casefold()
+        words = set(re.findall(r"\w+", phrase))
+        if phrase not in text or (field != "venue" and not (words - generic)):
+            prefs.pop(field)
     for key, pattern in [
         ("budget", r"(?:under|within|below|budget(?: of)?|up to|max)\s*(?:rs\.?|₹)?\s*(\d+)(?!\d|\s*min)"),
         ("minutes", r"(\d+)\s*min"),
