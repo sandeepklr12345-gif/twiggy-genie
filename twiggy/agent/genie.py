@@ -83,6 +83,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         text = normalize(state["text"])
         offers = memory.pop("offers", [])
         can_browse = memory.pop("can_browse", False)
+        additive_options = memory.pop("additive_options", False)
         if text in {"yes", "confirm", "haan", "yes please"}:
             if memory.get("pending") and memory.get("destination") == destination:
                 return {"next_node": "checkout"}
@@ -98,6 +99,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             elif not can_browse:
                 return finish("What dish would you like an alternative to?")
             return {"next_node": "select", "quantity": memory["prefs"].get("quantity", 1),
+                    "adding": additive_options,
                     "swap": False, "suggest": not choice, "choice": offers[index] if choice else {}}
         if text in {"no", "stop", "no thanks", "nahi", "nahin"}:
             return finish("Nothing ordered. Your cart is unchanged.")
@@ -157,15 +159,15 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             return finish("Which dish should I replace?")
         if text in {"hi", "hello", "something nice", "anything", "order food"}:
             return finish("What dish or cuisine would you like?")
-        with span("genie.interpret"):
-            guess, mode = await route_and_infer(text, intent_cache, owner=history[1])
-        if mode == "fallback":
-            failures.labels("provider").inc()
-        emit("parser", mode)
         try:
+            with span("genie.interpret"):
+                guess, mode = await route_and_infer(text, intent_cache, owner=history[1])
             change = parse(text, guess).model_dump(exclude_unset=True)
         except ValidationError:
             return finish("Could you check the quantity, budget and delivery time?")
+        if mode == "fallback":
+            failures.labels("provider").inc()
+        emit("parser", mode)
         if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
             return finish("Would you like to search for a dish, edit the cart or preview it?")
         old = memory.get("prefs", {})
@@ -174,6 +176,10 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         base = {k: old[k] for k in retained if k in old} if is_new_search(
             text, change, swap=swap) else old
         prefs = {**base, **change}
+        if adding:
+            for cap in ("budget", "minutes"):
+                if cap in old and cap in change:
+                    prefs[cap] = min(old[cap], change[cap])
         prefs["avoid"] = sorted(set(old.get("avoid", [])) | set(change.get("avoid", [])))
         for flag in ["veg", "jain"]:
             prefs[flag] = old.get(flag, False) or change.get(flag, False)
@@ -295,9 +301,10 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                       f"within {cap_label} for {qty} portion{'s' if qty != 1 else ''}.")
             if not browsing and any(prefs.get(k) for k in ("dish", "venue", "cuisine")):
                 memory["can_browse"] = True
+                memory["additive_options"] = keep_cart
                 emit("alternatives", 0)
-                return finish(reason + " Search other dishes and restaurants with the same limits? "
-                              "Say “show alternatives”.")
+                scope = "other items here" if keep_cart else "other dishes and restaurants"
+                return finish(reason + f" Search {scope} with the same limits? Say “show alternatives”.")
             return finish(reason + " What would you like to change?")
         if browsing:
             options, lines = [], []
@@ -306,8 +313,9 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                 lines.append(f"{len(options)}. {qty} × {item['name']} at {venue} · {item['diet']} · "
                              f"₹{qty * item['price']} · {item['eta']} min")
             memory["offers"] = options
+            memory["additive_options"] = keep_cart
             emit("alternatives", len(options))
-            edit = "replace the cart item" if cart["items"] else "add to your cart"
+            edit = "replace the cart item" if cart["items"] and not keep_cart else "add to your cart"
             return finish("\n".join(lines) + f"\nWhich option should I use to {edit}? Say “choose 1” for the first.")
         item, venue = matches[0]
         if keep_cart:

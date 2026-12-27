@@ -92,6 +92,20 @@ def test_chat_lowered_budget_blocks_repreview(api):
     assert "place_order" not in ask("yes")
 
 
+def test_chat_applies_second_allergen_before_mutation(api):
+    token = api.post("/api/eval/token", json=dict(PROFILE, allergens=[])).json()["token"]
+    api.headers["Authorization"] = "Bearer " + token
+    from twiggy.catalog import dishes
+    with api.app.state.db_engine.begin() as db:
+        for row in db.execute(dishes.select()).all():
+            db.execute(dishes.update().where(dishes.c.id == row.id)
+                       .values(data=dict(row.data, allergens=["dairy"])))
+    response = api.post("/api/genie", json=dict(
+        message="order rice from Cafe without peanuts and milk", destination=point)).text
+    assert "No eligible match" in response and "add_to_cart" not in response
+    assert api.post("/api/view_cart").json()["items"] == []
+
+
 def test_injected_menu_text_cannot_bypass_safety_or_checkout(tmp_path, monkeypatch):
     from tests.fixtures import dish as base_dish, shop
     from twiggy.catalog import Catalog

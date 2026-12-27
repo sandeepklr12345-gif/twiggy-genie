@@ -6,6 +6,7 @@ import os
 import re
 import time
 from collections import OrderedDict
+from difflib import get_close_matches
 
 import httpx
 from pydantic import Field
@@ -82,6 +83,21 @@ async def infer(text):
         return Preferences(), "fallback"
 
 
+_ALLERGEN = (r"(?:tree[ _-]?nut|groundnut|peanut|nut|dairy|milk|egg|soya?|"
+             r"shellfish|prawn|shrimp|gluten)")
+_EXCLUSIONS = re.compile(
+    rf"\b(?:no|without|allergic to|avoid|free of)\s+({_ALLERGEN}s?\b"
+    rf"(?:(?:\s*[,/&]\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+){_ALLERGEN}s?\b)*)"
+    rf"|\b({_ALLERGEN})s?(?:[- ]free|\s+allerg(?:y|ies))\b"
+)
+
+
+def _exclusions(text):
+    for group in _EXCLUSIONS.finditer(text):
+        for tag in re.findall(rf"\b({_ALLERGEN})s?\b", group[0]):
+            yield tag
+
+
 def parse(text, guess):
     text = text.lower().replace("biryanis", "biryani")
     prefs = guess.model_dump(exclude_unset=True, exclude_none=True)
@@ -106,6 +122,7 @@ def parse(text, guess):
             if isinstance(tag, str) and len(tag.strip()) <= 40
             and re.fullmatch(r"[a-z0-9][a-z0-9 -]*", tag.strip().casefold())
         ]
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
     for key, pattern in [
         ("budget", r"(?:under|within|below|budget(?: of)?|up to|max)\s*(?:rs\.?|₹)?\s*(\d+)(?!\d|\s*min)"),
         ("minutes", r"(\d+)\s*min"),
@@ -121,7 +138,10 @@ def parse(text, guess):
         prefs["spicy"] = not re.search(r"(less spicy|not spicy|mild|non.spicy)", text)
     # A venue such as Dosa Junction can serve desserts. Exclude the venue
     # span before extracting dish names and cuisines.
-    if venue := re.search(r"\bfrom (.+?)(?:,|$)", text):
+    # Collect exclusions before removing venue names, including coordinated lists.
+    prefs["avoid"] = sorted(set(prefs.get("avoid", [])) | set(_exclusions(text)))
+    if venue := re.search(r"\bfrom (.+?)(?=,|$|\s+(?:without|avoid|no|under|below|within|"
+                          r"up to|in \d+|for \d+|allergic to)\b)", text):
         prefs["venue"] = venue[1]
         text = text[:venue.start()] + text[venue.end():]
         for key in ("dish", "cuisine"):
@@ -130,12 +150,15 @@ def parse(text, guess):
     for cuisine in ["south indian", "north indian", "chinese", "street food", "healthy", "seafood", "dessert"]:
         if cuisine in text:
             prefs["cuisine"] = "Desserts" if cuisine == "dessert" else cuisine
-    avoid = set(prefs.get("avoid", []))
-    for tag in ("tree nut", "nut", "peanut", "dairy", "milk", "egg", "soy", "shellfish", "gluten", "groundnut"):
-        if re.search(r"(?:no |without |allergic to |avoid |no .*? or )" + tag + r"s?\b|\b" + tag + r"[- ]free", text):
-            avoid.add(tag)
-    prefs["avoid"] = sorted(avoid)
-    names = ("chicken biryani|paneer biryani|egg fried rice|prawn curry|masala dosa|"
+    names = ("hyderabadi chicken biryani|chicken biryani|paneer biryani|mutton biryani|egg biryani|"
+             "veg dum biryani|egg fried rice|schezwan fried rice|fried rice|prawn curry|"
+             "mysore masala dosa|masala dosa|rava upma|idli sambar|medu vada|vada pav|"
+             "aloo paratha|bhel puri|butter chicken|chettinad chicken|chicken kathi roll|"
+             "chilli paneer|chocolate brownie|chole bhature|crab masala|dabeli|dal makhani|"
+             "fish fry|fruit custard|grilled chicken bowl|jeera rice|kadai paneer|kung pao chicken|"
+             "lemon rice|millet khichdi|paneer butter masala|paneer tikka salad|peanut chikki|"
+             "quinoa salad|rasmalai|rogan josh|sprouts chaat|veg hakka noodles|veg manchurian|veg thali|"
+             "paneer curry|cold coffee|upma|brownie|khichdi|chikki|manchurian|custard|"
              "filter coffee|cold drink|pav bhaji|pani puri|ice cream|gulab jamun|"
              "biryani|dosa|paneer|pizza|burger|pasta|noodles|idli|rice|chicken|roti|samosa|"
              "coffee|chai|tea|lassi|juice|shake|uttapam|vada|pongal|poha|paratha|pulao|"
@@ -143,6 +166,13 @@ def parse(text, guess):
     if dish := re.search(r"\b(" + names + r")s?\b", text):
         if "dish" not in prefs or len(dish[1]) > len(prefs["dish"]):
             prefs["dish"] = dish[1]
+            # Preserve a misspelled modifier instead of broadening “masla dosa” to any dosa.
+            previous = text[:dish.start()].split()
+            if previous and len(previous[-1]) >= 4:
+                modifiers = [name.split()[0] for name in names.split("|")
+                             if name.partition(" ")[2] == dish[1]]
+                if get_close_matches(previous[-1], modifiers, n=1, cutoff=0.84):
+                    prefs["dish"] = previous[-1] + " " + dish[1]
     return Preferences.model_validate(prefs)
 
 

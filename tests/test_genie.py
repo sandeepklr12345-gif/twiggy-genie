@@ -193,6 +193,13 @@ def test_multi_item_cart_in_chat(tmp_path, monkeypatch):
         assert "Reply yes" in ask("under 200")
         blocked = ask("add filter coffee")
         assert "No eligible match" in blocked and "add_to_cart" not in blocked
+        assert "No eligible match" in ask("add coffee under 350")
+        assert "Reply yes" in ask("order rice under 250")
+        assert "No eligible match" in ask("add dosa")
+        options = ask("show alternatives")
+        assert "Filter Coffee" in options and "Rice" not in options
+        assert "1 × Filter Coffee, 1 × Rice · ₹230" in ask("choose 1")
+        assert "1 × Rice · ₹150" in ask("set coffee to 0")
         assert "Reply yes" in ask("order rice")
         added = ask("add filter coffee")
         assert "1 × Filter Coffee, 1 × Rice · ₹230" in added, added
