@@ -8,9 +8,11 @@ from starlette.responses import HTMLResponse
 
 def demo_page():
     nonce = secrets.token_urlsafe(24)
-    page = (Path(__file__).parent / "web" / "genie.html").read_text(encoding="utf-8")
-    for tag in ("style", "script"):
-        page = page.replace(f"<{tag}>", f'<{tag} nonce="{nonce}">')
+    web = Path(__file__).parent / "web"
+    page = (web / "genie.html").read_text(encoding="utf-8")
+    for tag, filename in (("style", "genie.css"), ("script", "genie.js")):
+        source = (web / filename).read_text(encoding="utf-8")
+        page = page.replace(f"<{tag}>", f'<{tag} nonce="{nonce}">{source}')
     policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
               "connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
               "form-action 'self'; object-src 'none'")

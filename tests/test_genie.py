@@ -32,6 +32,7 @@ def test_chat(tmp_path, monkeypatch):
         assert "?" in ask("something nice")
         answer = ask("order spicy vegetarian food under 500" if folder else "order rice")
         assert "preview_order" in answer and "Reply yes" in answer, answer
+        assert '"event": "approval"' in answer and '"expires"' in answer
         assert "place_order" not in ask("yes", b)
         answer = ask("make it two")
         assert "preview_order" in answer or "above" in answer, answer
@@ -43,6 +44,7 @@ def test_chat(tmp_path, monkeypatch):
         assert "preview_order" in ask("preview")
         placed = ask("yes")
         assert "placed for" in placed, placed
+        assert '"event": "placed"' in placed
         assert "place_order" not in ask("yes")
         assert "track_order" in ask("track order")
         assert "CANCELLED" in ask("cancel order")
@@ -51,6 +53,7 @@ def test_chat(tmp_path, monkeypatch):
             assert "preview_order" in ask("order 15 rice")
             challenge = ask("yes")
             assert "Confirm again" in challenge and "placed for" not in challenge
+            assert '"again": true' in challenge
             assert "placed for" in ask("yes")
 
 

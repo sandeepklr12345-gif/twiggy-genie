@@ -1,0 +1,99 @@
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+:root { --ink:#153e32; --muted:#53685f; --line:#dee6dd; --soft:#f1f6eb; --green:#144e3c }
+body { margin:0; font:16px/1.5 system-ui,sans-serif; color:var(--ink); background:#f6f7ef }
+h1,h2,p { margin:0 }
+p, #status, #prefs, .bar span, #loading, .tool { color:var(--muted); font-size:14px }
+button,input,select { font:inherit; color:inherit; background:white; border:1px solid #ccd9ce; border-radius:14px; min-height:44px; padding:9px 15px }
+button,a { font-size:14px; font-weight:600; cursor:pointer; color:var(--green); transition:background .16s,transform .16s }
+button:enabled:hover { background:var(--soft); transform:translateY(-1px) }
+button:disabled { cursor:default; color:#586a61; background:#e9eee7; border-color:transparent }
+:focus-visible, #chat:focus-within { outline:3px solid #bd540f; outline-offset:2px }
+.primary { background:var(--green); color:white; border-color:transparent }
+.primary:enabled:hover { background:#216149 }
+header { background:white; border-bottom:1px solid var(--line) }
+nav, main { width:min(1120px,92%); margin:auto }
+nav,.brand,button svg,.bar,#chat,#total,.row,#actions,.chips { display:flex; align-items:center; gap:10px }
+nav { height:80px }
+.brand { font-size:29px; letter-spacing:-1.5px; margin-right:8px }
+.brand svg { width:38px; height:38px }
+.demo { color:#804114; background:#fff0df; padding:5px 11px; font-size:12px; font-weight:600; border-radius:20px }
+.city { margin-left:auto; margin-right:10px; font-size:14px; font-weight:600 }
+button svg { display:inline-block; vertical-align:middle; height:21px; width:21px; stroke:currentColor; stroke-width:2; fill:none; stroke-linecap:round }
+#settings svg { margin-right:7px }
+main { display:grid; grid-template-columns:minmax(0,2.15fr) minmax(285px,1fr); gap:22px; margin-block:clamp(18px,4vh,46px); align-items:start }
+article,aside,dialog { border:1px solid var(--line); background:white; border-radius:24px; min-width:0; box-shadow:0 10px 30px #29473608; overflow-wrap:anywhere }
+article { display:flex; flex-direction:column; height:clamp(540px,calc(92dvh - 81px),880px) }
+.bar { padding:18px 24px; border-bottom:1px solid var(--line) }
+.bar h1,.bar h2,#title { font-size:21px; letter-spacing:-.6px }
+.bar h1:before { content:'✦'; color:#a9440b; margin-right:8px }
+.bar span { font-size:13px }
+aside .bar span,#jump { margin-left:auto }
+#jump,aside a { display:none }
+#thread { flex:1; min-height:0; overflow:auto; padding:20px 24px; display:flex; flex-direction:column }
+#welcome { text-align:center; margin:auto; padding-block:10px }
+.bowl { width:clamp(110px,18vh,172px); aspect-ratio:180/126 }
+#welcome h2 { font-size:clamp(25px,3vw,38px); letter-spacing:-1.4px; line-height:1.2; margin:10px 0 }
+#welcome p { font-size:16px }
+.chips,#actions { flex-wrap:wrap; gap:8px }
+.chips { justify-content:center; margin:24px auto 0 }
+.chips button { border-radius:28px; font-size:13px; padding-inline:13px }
+#actions:not(:empty) { padding:8px 24px }
+.composer { padding:10px 24px 24px }
+#prefs { font-size:13px; margin:0 4px 10px }
+#chat { border:1px solid #b3c8b9; padding:6px; border-radius:19px; background:#fcfdf9 }
+#message { min-width:0; flex:1; padding:8px; border:none; outline:none; background:transparent }
+#chat button { width:44px; padding:0 }
+.me,.reply,.error { width:fit-content; max-width:90%; border-radius:18px 18px 18px 4px; margin-block:9px; padding:11px 15px; background:var(--soft); font-size:15px; color:var(--ink); white-space:pre-line }
+.me { margin-left:auto; background:var(--green); color:white; border-radius:18px 18px 4px 18px }
+.error,#issue { color:#913611; background:#fff3e8 }
+.tool { font-size:13px; padding:2px; display:block }
+.tool:before { content:'↳ '; color:#99511f }
+#cart { min-height:215px; padding:24px; max-height:50dvh; overflow:auto }
+.empty,#status { text-align:center }
+.empty { padding:20px 0 }
+.empty svg { width:68px; height:68px; padding:15px; border-radius:50%; background:var(--soft); stroke:var(--green); stroke-width:1.6; fill:none }
+.empty strong { display:block; margin:8px 0 4px }
+.row,#total { justify-content:space-between; gap:6px; margin-bottom:10px }
+.row button { width:44px; padding:4px; font-size:19px }
+#amount,.price { font-variant-numeric:tabular-nums; white-space:nowrap }
+#total { border-top:1px dashed #cbd6ca; padding:18px 0; font-size:19px; margin:0 24px }
+#preview { margin:0 24px; width:calc(100% - 48px) }
+#status { padding:12px 16px 20px; font-size:13px }
+dialog { color:inherit; width:min(440px,94vw); padding:24px }
+dialog::backdrop { background:#0d261d75 }
+label,legend { font-size:14px; font-weight:600 }
+label { display:block; margin:14px 0; min-width:0 }
+label input,select { display:block; margin-top:5px; width:100%; font-size:16px; font-weight:400 }
+fieldset { display:flex; border:0; gap:12px; margin:0; padding:0; min-width:0 }
+fieldset label { margin-top:4px }
+#issue:not(:empty) { padding:10px; margin-bottom:12px }
+.skeleton { width:55%; height:14px; margin-top:8px; border-radius:9px; background:#d9e8d3; animation:pulse 1s infinite alternate }
+@keyframes pulse { to { opacity:.4 } }
+@keyframes appear { from { opacity:0; transform:translateY(4px) } }
+#log p,dialog[open],#welcome { animation:appear .18s ease-out }
+@media(max-width:850px) {
+  main { grid-template-columns:1fr; max-width:690px; gap:14px; margin-block:14px }
+  nav { height:64px }
+  article { height:clamp(480px,calc(100dvh - 94px),790px) }
+  #jump,aside a { display:block; padding-block:12px; text-align:center }
+  .bar { padding:6px 16px; min-height:56px }
+  #thread,.composer,#actions:not(:empty) { padding:12px 16px }
+  .chips { margin-top:16px }
+  .city { display:none }
+  #settings { margin-left:auto; padding-inline:10px }
+  .brand { font-size:23px; gap:5px; margin:0 }
+  .brand svg { width:30px }
+  #cart { min-height:180px }
+}
+@media(max-width:500px) {
+  .demo { font-size:11px; padding:3px 6px; text-align:center }
+  #settings svg,.bar h1+span { display:none }
+  nav { gap:5px }
+  #welcome p { font-size:14px }
+  #actions button { padding:7px 10px }
+  dialog { padding:16px }
+}
+@media(prefers-reduced-motion:reduce) {
+  * { animation:none!important; transition:none!important }
+}

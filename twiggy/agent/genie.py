@@ -196,6 +196,7 @@ def workflow(session, memory, profile, destination):
         summary = pending["summary"]
         memory.update(pending=pending, destination=destination)
         emit("cart", summary)
+        emit("approval", {"expires": pending["expires"], "again": pending.get("challenge", False)})
         lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in summary["items"])
         question = "Above ₹2,000. Confirm again" if pending.get("challenge") else "Place this order"
         return finish(f"{lines} · ₹{summary['total']} · {summary['eta']} min. {question}? Reply yes or no.")
@@ -215,6 +216,7 @@ def workflow(session, memory, profile, destination):
             return prompt(result)
         memory.clear()
         memory["order"] = result["order_id"]
+        emit("placed", result["order_id"])
         emit("cart", {"items": [], "total": 0})
         return finish(f"Order {result['order_id']} placed for ₹{result['total']}.")
 
