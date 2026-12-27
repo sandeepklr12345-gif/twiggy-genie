@@ -73,6 +73,8 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                 result = await session.call_tool(name, args)
         if result.isError:
             raise StopTurn(result.content[0].text)
+        if not isinstance(result.structuredContent, dict):
+            raise StopTurn("I couldn't verify that result. Check your cart and order status before retrying.")
         return result.structuredContent
 
     def finish(text):
@@ -195,6 +197,8 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             if "milder" in text:
                 prefs["spicy"] = False
         memory["prefs"] = prefs
+        if plan.kind == "new_order":
+            memory.pop("selected", None)
         if choices := dish_choice(text):
             memory["clarification"] = {"dishes": choices, "adding": adding}
             prefs.pop("dish", None)
@@ -263,6 +267,9 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         remaining = max(0, budget - cart["total"]) if keep_cart else budget
         existing = {x["id"]: x["quantity"] for x in cart["items"]}
         eligible_pool = []
+        over_budget = []
+        dish_query = prefs.get("dish", "").casefold()
+        phrase = re.compile(r"(?<!\w)" + re.escape(dish_query) + r"(?!\w)")
         for restaurant in venues:
             if prefs.get("venue") and prefs["venue"].strip().casefold() != restaurant["name"].casefold():
                 continue
@@ -272,7 +279,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                     continue
                 if state.get("repeat_id") and food.id != state["repeat_id"]:
                     continue
-                if not food.allowed(allowed) or food.price * qty > remaining:
+                if not food.allowed(allowed):
                     continue
                 if keep_cart and existing.get(food.id, 0) + qty > 30:
                     continue
@@ -283,9 +290,11 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                     continue
                 if current and state["text"].startswith("make it") and food.id != current["id"]:
                     continue
+                if food.price * qty > remaining:
+                    if dish_query and phrase.search(food.name.casefold()):
+                        over_budget.append(food.price * qty)
+                    continue
                 eligible_pool.append((row, restaurant["name"]))
-        dish_query = prefs.get("dish", "").casefold()
-        phrase = re.compile(r"(?<!\w)" + re.escape(dish_query) + r"(?!\w)")
         matches = [(row, name) for row, name in eligible_pool
                    if not dish_query or phrase.search(row["name"].casefold())]
         matches = rank(matches, prefs.get("goal"))
@@ -305,6 +314,10 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             cap_label = f"remaining ₹{remaining}" if keep_cart else f"₹{budget}"
             reason = (f"No eligible match for {target}{scope} "
                       f"within {cap_label} for {qty} portion{'s' if qty != 1 else ''}.")
+            if over_budget:
+                reason += f" The lowest matching price I found for that quantity was ₹{min(over_budget)}."
+            elif prefs.get("minutes"):
+                reason += f" I kept your {prefs['minutes']}-minute limit."
             if not browsing and any(prefs.get(k) for k in ("dish", "venue", "cuisine")):
                 memory["can_browse"] = True
                 memory["additive_options"] = keep_cart
@@ -361,7 +374,10 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                              confirm_high_value=pending.get("challenge", False)))["result"]
         if result.get("challenge"):
             return prompt(result)
+        safety = {key: memory.get("prefs", {}).get(key, False) for key in ("veg", "jain")}
+        safety["avoid"] = memory.get("prefs", {}).get("avoid", [])
         memory.clear()
+        memory["prefs"] = safety
         memory["order"] = result["order_id"]
         emit("placed", result["order_id"])
         emit("cart", {"items": [], "total": 0})

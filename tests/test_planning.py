@@ -60,3 +60,20 @@ def test_or_question_retains_budget_and_allergens(ask):
     assert str(reply).count("?") == 1 and "add_to_cart" not in str(reply)
     assert "No eligible match" in str(ask("rice"))
     assert "place_order" not in str(ask("yes"))
+
+
+def test_failed_new_request_does_not_edit_the_previous_selection(ask):
+    assert items(ask("order dosa")) == [("dosa", 1)]
+    blocked = str(ask("order rice under 150"))
+    assert "₹180" in blocked and "add_to_cart" not in blocked
+    assert "add_to_cart" not in str(ask("make it two"))
+    assert "place_order" not in str(ask("yes"))
+    assert items(ask("view cart")) == [("dosa", 1)]
+
+
+def test_alternatives_are_opt_in_and_revalidated(ask):
+    assert "add_to_cart" not in str(ask("order pizza under 100"))
+    offered = str(ask("show alternatives"))
+    assert "Soup" in offered and "Rice" not in offered and "add_to_cart" not in offered
+    assert items(ask("choose 1")) == [("soup", 1)]
+    assert "place_order" not in str(ask("no"))
