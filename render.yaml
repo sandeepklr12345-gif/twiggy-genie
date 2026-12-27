@@ -15,3 +15,11 @@ services:
         sync: false
       - key: METRICS_TOKEN
         generateValue: true
+      - key: GENIE_LLM_URL
+        sync: false
+      - key: GENIE_LLM_KEY
+        sync: false
+      - key: GENIE_MODEL
+        sync: false
+      - key: MCP_ALLOWED_ORIGIN
+        sync: false

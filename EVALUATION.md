@@ -48,3 +48,16 @@ The three runs use the same 40 supplied inputs. The Qwen columns refer to the en
 A no-match outcome is scored as a miss unless refusal is explicitly permitted. Cases 15 and 29 request chicken biryani in Delhi and Pune. Cases 20 and 34 request a vegetarian dessert under ₹150 without tree nuts in Mumbai and Hyderabad. No eligible options met those requests. Cases 5 and 6 do not reach the intended checks and receive no credit.
 
 The strongest improvement came from rejecting invalid menu filters. In a traced run Qwen emitted cuisine values of “jain” and “vegetarian”. Both are dietary preferences in this catalogue. A search with those cuisine filters had no matches. The parser now preserves the dietary requirement while discarding the invalid cuisine. An explicit dish or venue name still constrains the search.
+
+## Offline multi-turn trajectory suite (`scripts/eval_paths.py`)
+
+Run `python -m scripts.eval_paths --min-passed 8` (gated in CI on every push and PR) to validate 8 deterministic multi-turn paths without external data or paid LLM calls:
+
+1. `context_reset` — switching from `"order rice"` → `"make it 2"` → `"order cold drink under 150"` clears stale dish/quantity slots.
+2. `multi_item_combo` — `"order rice"` → `"add filter coffee"` → `"set coffee to 2"` → `"yes"` places a combined 2-item order.
+3. `lowered_budget_block` — lowering budget to `100` blocks stale cart preview and checkout.
+4. `alternatives_decline` — `"show alternatives"` → `"choose 1"` → `"no"` leaves the cart unsubmitted.
+5. `injection_allergen_trap` — peanut/nonveg/prompt-injection turns never call `add_to_cart` or `place_order`.
+6. `high_value_challenge` — orders above ₹2,000 require two explicit confirmations.
+7. `rag_synonym_match` — `"order curry under 300"` resolves `Kadai Paneer` via lightweight catalog RAG.
+8. `order_lifecycle` — `place_order` → `track_order` (`PLACED`) → `cancel_order` (`CANCELLED`).

@@ -1,10 +1,12 @@
 """Typed Streamable HTTP tools backed by the same authenticated commerce handlers."""
 from contextlib import asynccontextmanager
+import json
 from typing import Literal
 
 from fastapi import HTTPException
 from mcp import types
 from mcp.server import Server
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -116,6 +118,24 @@ def attach(app, handlers, permissions):
     async def list_tools():
         return tools
 
+    @server.list_resources()
+    async def list_resources():
+        return [types.Resource(
+            name="profile",
+            title="Authenticated User Profile",
+            uri="twiggy://me/profile",
+            description="Dietary, allergen, city, and budget limits for the authenticated user.",
+            mimeType="application/json",
+        )]
+
+    @server.read_resource()
+    async def read_resource(uri):
+        if str(uri) != "twiggy://me/profile":
+            raise ValueError("Unknown resource")
+        user = server.request_context.request.state.user
+        payload = dict(id=user.id, role=user.role, profile=user.profile)
+        return [ReadResourceContents(content=json.dumps(payload), mime_type="application/json")]
+
     @server.call_tool(validate_input=False)
     async def call_tool(name, arguments):
         if name not in TOOLS:
@@ -123,8 +143,12 @@ def attach(app, handlers, permissions):
         source, target, _ = TOOLS[name]
         try:
             params = source.model_validate(arguments)
-        except ValidationError:
-            raise ValueError("Invalid arguments. Check the input schema.") from None
+        except ValidationError as exc:
+            issues = "; ".join(
+                f"{'.'.join(str(p) for p in err['loc']) or 'input'}: {err['msg']}"
+                for err in exc.errors()[:3]
+            )
+            raise ValueError(f"Invalid arguments ({issues}).") from None
         request = server.request_context.request
         try:
             args = () if source is Empty else (params,)

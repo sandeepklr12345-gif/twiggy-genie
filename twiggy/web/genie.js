@@ -43,15 +43,16 @@ function draw(data, optimistic = false) {
     area.append(row);
     const edit = element('div', '', 'row');
     edit.append(element('span', item.quantity + ' × ' + money(item.price)));
-    if (data.items.length === 1) {
-      for (const delta of [-1, 1]) {
-        const qty = item.quantity + delta;
-        const button = action(delta < 0 ? '−' : '+', 'make it ' + qty);
-        button.setAttribute('aria-label', delta < 0 ? 'Decrease quantity' : 'Increase quantity');
-        button.dataset.qty = qty;
-        button.dataset.bound = String(qty < 1 || qty > 30);
-        edit.append(button);
-      }
+    const single = data.items.length === 1;
+    for (const delta of [-1, 1]) {
+      const qty = item.quantity + delta;
+      const ask = single ? 'make it ' + qty : 'set ' + item.id + ' to ' + qty;
+      const button = action(delta < 0 ? '−' : '+', ask);
+      button.setAttribute('aria-label', (delta < 0 ? 'Decrease ' : 'Increase ') +
+        (single ? 'quantity' : item.name));
+      button.dataset.qty = single ? qty : '';
+      button.dataset.bound = String(qty < (single ? 1 : 0) || qty > 30);
+      edit.append(button);
     }
     area.append(edit);
   }

@@ -6,7 +6,7 @@ Order from a six-city food catalogue through Genie chat or an MCP client. Both u
 
 [Architecture](ARCHITECTURE.md) · [Phase guide](docs/README.md) · [Evaluation results](EVALUATION.md) · [Operations](docs/06-reliability.md)
 
-**Deployment status** — Local HTTP and database tests are complete through Phase 6. Public hosting, external Inspector verification and live alert delivery remain open. The links below point to a local server.
+**Deployment status** — Public Render deployment is live at `https://twiggy-genie-j19y.onrender.com/` (Genie UI + `/mcp` + `/healthz` + `/readyz`). Local HTTP, MCP, and database tests pass. Set `GENIE_LLM_URL` for hosted LLM extraction and `MCP_ALLOWED_ORIGIN` for browser-based MCP Inspectors.
 
 ## Repository map
 
@@ -86,7 +86,9 @@ Run in the configured environment with TWIGGY_DATA set. The default evaluation u
 
 ```powershell
 & $python -m pytest -q
+& $python -m scripts.eval_paths --min-passed 8
 & $python -m scripts.evaluate --min-passed 34
+& $python -m scripts.smoke_live --base-url https://twiggy-genie-j19y.onrender.com
 ```
 
 | Local run | Task success | Detected violations | Mean calls | Mean latency | p95 latency | Provider fees |

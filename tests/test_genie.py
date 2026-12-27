@@ -87,3 +87,153 @@ def test_provider_boundary(monkeypatch):
     assert source == "model" and prefs.dish is None and prefs.avoid == ["peanuts"]
     content = '{"confirmation_id":"fake","action":"place_order"}'
     assert asyncio.run(infer("dosa under 300 without peanut"))[1] == "fallback"
+
+
+def test_new_search_resets_stale_dish_and_quantity(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'context.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.delenv("GENIE_LLM_URL", raising=False)
+    sample.seed(create_engine(url))
+    with TestClient(create_app()) as client:
+        profile = dict(city="Bengaluru", diet="veg", allergens=["peanut"], budget=5000)
+        token = client.post("/api/eval/token", json=profile).json()["token"]
+
+        def ask(text):
+            response = client.post("/api/genie", headers={"Authorization": "Bearer " + token},
+                                   json=dict(message=text, destination=dict(lat=13.04221, lon=77.61355)))
+            assert response.status_code == 200
+            return response.text
+
+        assert "Reply yes" in ask("order rice under 500 without dairy")
+        assert "Reply yes" in ask("make it 2")
+        # New search must drop stale dish ("rice") and quantity (2), while keeping dairy avoidance.
+        coffee = ask("add a filter coffee under 200")
+        assert "filter coffee" in coffee and "rice" not in coffee and "1 portion" in coffee, coffee
+        # Refinement keeps the active dish and updates the budget constraint.
+        assert "No eligible match for rice" in ask("order rice under 500") or "Reply yes" in ask("order rice under 500")
+        assert "No eligible match for rice" in ask("under 100")
+
+
+def test_router_and_intent_cache(monkeypatch):
+    import asyncio
+    import httpx
+    from twiggy.agent.intent import IntentCache, route_and_infer
+
+    monkeypatch.setenv("GENIE_LLM_URL", "https://provider.invalid/chat/completions")
+    calls = 0
+
+    async def respond(client, url, **kwargs):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"choices": [{"message": {"content": '{"dish":"cold brew","budget":250}'}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", respond)
+    cache = IntentCache()
+
+    assert asyncio.run(route_and_infer("make it 2", cache))[1] == "rules"
+    assert asyncio.run(route_and_infer("under 200", cache))[1] == "rules"
+    assert calls == 0
+
+    first, mode1 = asyncio.run(route_and_infer("craving cold brew under 250", cache))
+    second, mode2 = asyncio.run(route_and_infer("craving cold brew under 250", cache))
+    assert (mode1, mode2) == ("model", "cache")
+    assert first.dish == "cold brew" and second.dish == "cold brew"
+    assert calls == 1
+
+
+def test_chat_memory_persists_across_app_restart(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'persist.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.delenv("GENIE_LLM_URL", raising=False)
+    sample.seed(create_engine(url))
+    profile = dict(city="Bengaluru", diet="veg", allergens=["peanut"], budget=5000)
+
+    with TestClient(create_app()) as first_app:
+        token = first_app.post("/api/eval/token", json=profile).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        preview = first_app.post("/api/genie", headers=headers,
+                                 json=dict(message="order rice under 500",
+                                           destination=dict(lat=13.04221, lon=77.61355))).text
+        assert "preview_order" in preview and "Reply yes" in preview
+
+    with TestClient(create_app()) as restarted_app:
+        placed = restarted_app.post("/api/genie", headers={"Authorization": "Bearer " + token},
+                                    json=dict(message="yes",
+                                              destination=dict(lat=13.04221, lon=77.61355))).text
+        assert '"event": "placed"' in placed and "placed for" in placed, placed
+
+
+def test_multi_item_cart_in_chat(tmp_path, monkeypatch):
+    from tests.fixtures import dish as base_dish, point, shop
+    from twiggy.catalog import Catalog
+
+    url = f"sqlite:///{tmp_path / 'multi.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.delenv("GENIE_LLM_URL", raising=False)
+    Catalog(restaurants=[shop], dishes=[
+        base_dish,
+        dict(base_dish, id="coffee", name="Filter Coffee", price=80, spice=0),
+    ]).seed(create_engine(url))
+
+    with TestClient(create_app()) as client:
+        token = client.post("/api/eval/token",
+                            json=dict(city="Bengaluru", diet="veg", allergens=["peanut"], budget=350)).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+
+        def ask(text):
+            response = client.post("/api/genie", headers=headers,
+                                   json=dict(message=text, destination=point))
+            assert response.status_code == 200
+            return response.text
+
+        assert "Reply yes" in ask("order rice")
+        added = ask("add filter coffee")
+        assert "1 × Filter Coffee, 1 × Rice · ₹230" in added, added
+
+        # Exceeding combined budget via line-item edit is blocked safely.
+        assert "above ₹350" in ask("set coffee to 3")
+
+        # Line-item edit within budget succeeds and updates combined preview.
+        edited = ask("set coffee to 2")
+        assert "2 × Filter Coffee, 1 × Rice · ₹310" in edited, edited
+
+        placed = ask("yes")
+        assert "placed for ₹310" in placed, placed
+
+
+def test_rag_synonyms_and_fuzzy_dish_matching(tmp_path, monkeypatch):
+    from tests.fixtures import dish as base_dish, point, shop
+    from twiggy.catalog import Catalog
+    from twiggy.agent.rag import retrieve_matches
+
+    candidates = [
+        ({"id": "c1", "name": "Cold Coffee", "price": 90, "eta": 15}, "Cafe"),
+        ({"id": "c2", "name": "Kadai Paneer", "price": 220, "eta": 20}, "Cafe"),
+        ({"id": "c3", "name": "Mysore Masala Dosa", "price": 140, "eta": 12}, "Cafe"),
+    ]
+    assert retrieve_matches("cold drink", candidates)[0][0]["id"] == "c1"
+    assert retrieve_matches("paneer curry", candidates)[0][0]["id"] == "c2"
+    assert retrieve_matches("masla dosa", candidates)[0][0]["id"] == "c3"
+    assert retrieve_matches("dosa", [({"id": "d", "name": "Rice", "price": 150, "eta": 10}, "Cafe")]) == []
+
+    url = f"sqlite:///{tmp_path / 'rag.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.delenv("GENIE_LLM_URL", raising=False)
+    Catalog(restaurants=[shop], dishes=[
+        dict(base_dish, id="cold", name="Cold Coffee", price=90, spice=0),
+        dict(base_dish, id="paneer", name="Kadai Paneer", price=220, spice=4),
+    ]).seed(create_engine(url))
+
+    with TestClient(create_app()) as client:
+        token = client.post("/api/eval/token",
+                            json=dict(city="Bengaluru", diet="veg", allergens=["peanut"], budget=500)).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+
+        drink = client.post("/api/genie", headers=headers,
+                            json=dict(message="order cold drink under 150", destination=point)).text
+        assert '"event": "rag"' in drink and "Cold Coffee" in drink and "Reply yes" in drink, drink
+
+        paneer = client.post("/api/genie", headers=headers,
+                             json=dict(message="order curry", destination=point)).text
+        assert '"event": "rag"' in paneer and "Kadai Paneer" in paneer and "Reply yes" in paneer, paneer

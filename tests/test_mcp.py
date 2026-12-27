@@ -1,5 +1,6 @@
 """Real loopback HTTP with the official MCP client. No provider keys required."""
 import asyncio
+import json
 import os
 import socket
 import threading
@@ -81,6 +82,13 @@ async def exercise(base, now, real):
             tools = (await first.list_tools()).tools
             assert len(tools) == 8
             assert all(t.inputSchema["type"] == t.outputSchema["type"] == "object" for t in tools)
+            resources = (await first.list_resources()).resources
+            assert any(str(r.uri) == "twiggy://me/profile" for r in resources)
+            prof_a = json.loads((await first.read_resource("twiggy://me/profile")).contents[0].text)
+            prof_b = json.loads((await second.read_resource("twiggy://me/profile")).contents[0].text)
+            assert prof_a["id"] != prof_b["id"] and prof_a["profile"]["city"] == "Bengaluru"
+            bad_qty = await first.call_tool("add_to_cart", {"dish": dish, "quantity": -1})
+            assert bad_qty.isError and "quantity" in bad_qty.content[0].text
             query = dict(destination=POINT)
             assert (await call(first, "search_restaurants", query))["restaurants"]
             menu = await call(first, "get_menu", dict(query, restaurant=shop))

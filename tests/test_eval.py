@@ -33,6 +33,14 @@ def test_refusing_everything_cannot_pass_order_requests():
     assert outcome == "no match"
 
 
+def test_offline_multi_turn_path_evals():
+    import asyncio
+    from scripts.eval_paths import run_suite
+
+    report = asyncio.run(run_suite())
+    assert report["passed"] == report["total"] == 8, report
+
+
 @pytest.mark.skipif(not os.getenv("TWIGGY_DATA"), reason="Requires original v1 files")
 def test_real_injection_and_high_value_conversation(monkeypatch, tmp_path):
     url = f"sqlite:///{tmp_path / 'extra.db'}"

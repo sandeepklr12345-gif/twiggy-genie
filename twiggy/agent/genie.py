@@ -14,11 +14,13 @@ from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import Field, ValidationError
+from sqlalchemy import JSON, Column, Integer, String, Table, delete, insert, select
 
-from twiggy.catalog import Dish, Model, Point
+from twiggy.catalog import Dish, Model, Point, schema
 from twiggy.browser import demo_page
-from twiggy.agent.intent import infer, normalize, parse
+from twiggy.agent.intent import IntentCache, is_new_search, normalize, parse, route_and_infer
 from twiggy.agent.extras import attach_tracking, usual
+from twiggy.agent.rag import retrieve_matches
 from twiggy.observability import span, failures
 
 
@@ -55,7 +57,7 @@ class StopTurn(Exception):
     pass
 
 
-def workflow(session, memory, profile, destination, history):
+def workflow(session, memory, profile, destination, history, intent_cache=None):
     def emit(kind, value):
         get_stream_writer()({"event": kind, "data": value})
 
@@ -112,6 +114,26 @@ def workflow(session, memory, profile, destination, history):
             if not cart["items"] or text in {"cart", "view cart"}:
                 return finish(f"Cart total ₹{cart['total']}.")
             return {"next_node": "preview"}
+        if line_edit := re.fullmatch(r"set ([^\s]+) to (\d+)", text):
+            dish_id, new_qty = line_edit[1], int(line_edit[2])
+            if not 0 <= new_qty <= 30:
+                return finish("Quantity must be between 0 and 30.")
+            cart = await tool("view_cart")
+            item = next((x for x in cart["items"] if x["id"].casefold() == dish_id), None)
+            if not item:
+                return finish("That item is no longer in your cart.")
+            prefs = memory.get("prefs", {})
+            budget = min(profile["budget"], prefs.get("budget", profile["budget"]))
+            new_total = cart["total"] + (new_qty - item["quantity"]) * item["price"]
+            if new_total > budget:
+                return finish(f"That would cost ₹{new_total}, above ₹{budget}. Would you like fewer portions?")
+            updated = await tool("add_to_cart", dish=item["id"], quantity=new_qty)
+            memory["cart_ids"] = [x["id"] for x in updated["items"]]
+            emit("cart", updated)
+            if not updated["items"]:
+                memory.pop("selected", None)
+                return finish("Cart is now empty.")
+            return {"next_node": "preview"}
         swap = bool(re.search(r"\b(swap|replace)\b", text) or
                     (memory.get("selected") and re.search(r"\b(less spicy|milder)\b", text)))
         if swap and not memory.get("selected"):
@@ -119,7 +141,7 @@ def workflow(session, memory, profile, destination, history):
         if text in {"hi", "hello", "something nice", "anything", "order food"}:
             return finish("What dish or cuisine would you like?")
         with span("genie.interpret"):
-            guess, mode = await infer(text)
+            guess, mode = await route_and_infer(text, intent_cache)
         if mode == "fallback":
             failures.labels("provider").inc()
         emit("parser", mode)
@@ -130,7 +152,9 @@ def workflow(session, memory, profile, destination, history):
         if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
             return finish("Would you like to search for a dish, edit the cart or preview it?")
         old = memory.get("prefs", {})
-        prefs = {**old, **change}
+        base = {k: old[k] for k in ("veg", "jain", "avoid") if k in old} if is_new_search(
+            text, change, swap=swap) else old
+        prefs = {**base, **change}
         prefs["avoid"] = sorted(set(old.get("avoid", [])) | set(change.get("avoid", [])))
         for flag in ["veg", "jain"]:
             prefs[flag] = old.get(flag, False) or change.get(flag, False)
@@ -172,39 +196,52 @@ def workflow(session, memory, profile, destination, history):
                 return finish(f"That would cost ₹{total}, above ₹{budget}. Would you like fewer portions?")
             prefs["dish"] = current["name"]
         cart = await tool("view_cart")
-        if cart["items"] and (not current or [x["id"] for x in cart["items"]] != [current["id"]]):
+        expected_ids = memory.get("cart_ids") or ([current["id"]] if current else [])
+        if cart["items"] and sorted(x["id"] for x in cart["items"]) != sorted(expected_ids):
             emit("cart", cart)
             return finish("Your cart changed elsewhere. Would you like to preview it?")
-        query = dict(destination=destination, veg=bool(prefs.get("veg") or prefs.get("jain")),
-                     min_spice=4 if prefs.get("spicy") else 0)
-        if prefs.get("minutes"):
-            query["max_eta"] = prefs["minutes"]
-        if prefs.get("cuisine"):
-            query["cuisine"] = prefs["cuisine"]
-        results = await tool("search_restaurants", **query)
-        venues = results["restaurants"]
-        seen = set()
-        while cursor := results.get("next_cursor"):
-            if cursor in seen:
-                raise StopTurn("Search interrupted. Please try again.")
-            seen.add(cursor)
-            results = await tool("search_restaurants", **query, cursor=cursor)
-            venues.extend(results["restaurants"])
+        keep_cart = bool(cart["items"] and not browsing and not choice and not state["swap"]
+                         and re.search(r"\b(?:add|also|plus)\b", state["text"]))
+        if keep_cart:
+            results = await tool("get_menu", restaurant=cart["restaurant"], destination=destination,
+                                 veg=bool(prefs.get("veg") or prefs.get("jain")),
+                                 min_spice=4 if prefs.get("spicy") else 0,
+                                 **({"max_eta": prefs["minutes"]} if prefs.get("minutes") else {}),
+                                 **({"cuisine": prefs["cuisine"]} if prefs.get("cuisine") else {}))
+            venues = results["restaurants"]
+        else:
+            query = dict(destination=destination, veg=bool(prefs.get("veg") or prefs.get("jain")),
+                         min_spice=4 if prefs.get("spicy") else 0)
+            if prefs.get("minutes"):
+                query["max_eta"] = prefs["minutes"]
+            if prefs.get("cuisine"):
+                query["cuisine"] = prefs["cuisine"]
+            results = await tool("search_restaurants", **query)
+            venues = results["restaurants"]
+            seen = set()
+            while cursor := results.get("next_cursor"):
+                if cursor in seen:
+                    raise StopTurn("Search interrupted. Please try again.")
+                seen.add(cursor)
+                results = await tool("search_restaurants", **query, cursor=cursor)
+                venues.extend(results["restaurants"])
         allowed = {"diet": "jain" if prefs.get("jain") else profile["diet"],
                    "allergens": profile["allergens"] + prefs["avoid"]}
-        matches = []
+        remaining = max(0, budget - cart["total"]) if keep_cart else budget
+        existing = {x["id"]: x["quantity"] for x in cart["items"]}
+        eligible_pool = []
         for restaurant in venues:
             if prefs.get("venue") and prefs["venue"].strip().casefold() != restaurant["name"].casefold():
                 continue
             for row in restaurant["menu"]:
                 food = Dish(**{k: v for k, v in row.items() if k != "eta"})
-                if choice and (food.id, food.price, food.name, food.restaurant) != choice["identity"]:
+                if choice and (food.id, food.price, food.name, food.restaurant) != tuple(choice["identity"]):
                     continue
                 if state.get("repeat_id") and food.id != state["repeat_id"]:
                     continue
-                if not food.allowed(allowed) or food.price * qty > budget:
+                if not food.allowed(allowed) or food.price * qty > remaining:
                     continue
-                if prefs.get("dish", "").casefold() not in food.name.casefold():
+                if keep_cart and existing.get(food.id, 0) + qty > 30:
                     continue
                 if state["swap"] and food.id == current["id"]:
                     continue
@@ -213,7 +250,15 @@ def workflow(session, memory, profile, destination, history):
                     continue
                 if current and state["text"].startswith("make it") and food.id != current["id"]:
                     continue
-                matches.append((row, restaurant["name"]))
+                eligible_pool.append((row, restaurant["name"]))
+        dish_query = prefs.get("dish", "").casefold()
+        matches = [(row, name) for row, name in eligible_pool if dish_query in row["name"].casefold()]
+        matches.sort(key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
+        if (not matches and dish_query and not state.get("repeat_id")
+                and not choice and not state["text"].startswith("make it")):
+            matches = retrieve_matches(dish_query, eligible_pool)
+            if matches:
+                emit("rag", {"query": dish_query, "hits": len(matches)})
         if not matches:
             if state.get("repeat_id"):
                 return finish("Your last dish is unavailable within your limits. What else should I try?")
@@ -221,15 +266,16 @@ def workflow(session, memory, profile, destination, history):
                 return finish("That option changed or is unavailable. What should I look for instead?")
             target = " at ".join(str(prefs[k]) for k in ("dish", "venue") if prefs.get(k))
             target = target or prefs.get("cuisine") or "your request"
-            reason = (f"No eligible match for {target} in {profile['city']} "
-                      f"within ₹{budget} for {qty} portion{'s' if qty != 1 else ''}.")
+            scope = " at your current restaurant" if keep_cart else f" in {profile['city']}"
+            cap_label = f"remaining ₹{remaining}" if keep_cart else f"₹{budget}"
+            reason = (f"No eligible match for {target}{scope} "
+                      f"within {cap_label} for {qty} portion{'s' if qty != 1 else ''}.")
             if not browsing and any(prefs.get(k) for k in ("dish", "venue", "cuisine")):
                 memory["can_browse"] = True
                 emit("alternatives", 0)
                 return finish(reason + " Search other dishes and restaurants with the same limits? "
                               "Say “show alternatives”.")
             return finish(reason + " What would you like to change?")
-        matches.sort(key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
         if browsing:
             options, lines = [], []
             for item, venue in matches[:3]:
@@ -241,11 +287,18 @@ def workflow(session, memory, profile, destination, history):
             edit = "replace the cart item" if cart["items"] else "add to your cart"
             return finish("\n".join(lines) + f"\nWhich option should I use to {edit}? Say “choose 1” for the first.")
         item, venue = matches[0]
-        args = dict(dish=item["id"], quantity=qty)
-        if cart["items"]:
-            args["replace_dish"] = current["id"]
-        updated = await tool("add_to_cart", **args)
-        memory.update(selected=item, venue=venue, prefs=prefs)
+        if keep_cart:
+            updated = await tool("add_to_cart", dish=item["id"], quantity=existing.get(item["id"], 0) + qty)
+        else:
+            for extra in cart["items"]:
+                if not current or extra["id"] != current["id"]:
+                    await tool("add_to_cart", dish=extra["id"], quantity=0)
+            args = dict(dish=item["id"], quantity=qty)
+            if current and any(x["id"] == current["id"] for x in cart["items"]):
+                args["replace_dish"] = current["id"]
+            updated = await tool("add_to_cart", **args)
+        memory.update(selected=item, venue=venue, prefs=prefs,
+                      cart_ids=[x["id"] for x in updated["items"]])
         emit("cart", updated)
         emit("reply", f"{venue} · {item['diet']} · spice {item['spice']}/5. "
              f"Fastest eligible match within ₹{budget}.")
@@ -289,11 +342,32 @@ def workflow(session, memory, profile, destination, history):
 
 def attach_chat(app, permissions, public):
     attach_tracking(app, permissions)
-    memories = {}
+    chat_states = Table(
+        "chat_states", schema,
+        Column("session_key", String, primary_key=True),
+        Column("data", JSON, nullable=False),
+        Column("updated", Integer, nullable=False),
+        keep_existing=True,
+    )
+    schema.create_all(app.state.db_engine, tables=[chat_states])
     busy = set()
+    intent_cache = IntentCache()
     public.add(("GET", "/genie"))
     public.add(("GET", "/"))
     permissions["POST", "/api/genie"] = {"customer", "evaluator"}
+
+    def load_memory(session_key):
+        cutoff = int(time.time()) - 1800
+        with app.state.db_engine.begin() as db:
+            db.execute(delete(chat_states).where(chat_states.c.updated < cutoff))
+            row = db.scalar(select(chat_states.c.data).where(chat_states.c.session_key == session_key))
+            return dict(row) if isinstance(row, dict) else {}
+
+    def save_memory(session_key, state):
+        now = int(time.time())
+        with app.state.db_engine.begin() as db:
+            db.execute(delete(chat_states).where(chat_states.c.session_key == session_key))
+            db.execute(insert(chat_states).values(session_key=session_key, data=state, updated=now))
 
     @app.get("/")
     @app.get("/genie")
@@ -309,19 +383,16 @@ def attach_chat(app, permissions, public):
                 yield {"event": "reply", "data": "Please finish the previous turn first."}
                 return
             busy.add(key)
-            now = time.monotonic()
-            for token in list(memories):
-                if token not in busy and memories[token]["last"] + 1800 < now:
-                    del memories[token]
-            memory = memories.setdefault(key, {})
-            memory["last"] = now
+            memory = await asyncio.to_thread(load_memory, key)
             try:
                 async with connection(request) as session:
                     agent = workflow(session, memory, request.state.user.profile,
-                                     turn.destination.model_dump(), (app.state.db_engine, request.state.user.id))
+                                     turn.destination.model_dump(), (app.state.db_engine, request.state.user.id),
+                                     intent_cache)
                     try:
                         async for event in agent.astream(
-                                {"text": turn.message.casefold().strip(" .!?")}, stream_mode="custom"):
+                                {"text": turn.message.casefold().strip(" .!?")},
+                                stream_mode="custom", config={"recursion_limit": 10}):
                             yield event
                     except StopTurn as exc:
                         memory.pop("pending", None)
@@ -331,7 +402,7 @@ def attach_chat(app, permissions, public):
                 memory.pop("pending", None)
                 yield {"event": "reply", "data": "Connection interrupted. Check order status before retrying."}
             finally:
-                memory["last"] = time.monotonic()
+                await asyncio.to_thread(save_memory, key, memory)
                 busy.discard(key)
 
         async def stream():
