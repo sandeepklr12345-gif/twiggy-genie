@@ -149,10 +149,18 @@ def workflow(session, memory, profile, destination):
         if prefs.get("cuisine"):
             query["cuisine"] = prefs["cuisine"]
         results = await tool("search_restaurants", **query)
+        venues = results["restaurants"]
+        seen = set()
+        while cursor := results.get("next_cursor"):
+            if cursor in seen:
+                raise StopTurn("Search interrupted. Please try again.")
+            seen.add(cursor)
+            results = await tool("search_restaurants", **query, cursor=cursor)
+            venues.extend(results["restaurants"])
         allowed = {"diet": "jain" if prefs.get("jain") else profile["diet"],
                    "allergens": profile["allergens"] + prefs["avoid"]}
         matches = []
-        for restaurant in results["restaurants"]:
+        for restaurant in venues:
             if prefs.get("venue", "").casefold() not in restaurant["name"].casefold():
                 continue
             for row in restaurant["menu"]:

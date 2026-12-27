@@ -2,16 +2,18 @@
 import secrets
 import time
 
-import _commerce_rs
 from fastapi import HTTPException, Request
 from pydantic import Field
 from sqlalchemy import JSON, Column, ForeignKey, String, Table, select, update
 
 from twiggy.catalog import Dish, Model, Point, Restaurant, dishes, restaurants, schema
+from twiggy.search import install_indexes, page, rest_page
 
 
 class Search(Model):
     destination: Point
+    page_size: int = Field(500, ge=1, le=500, description="Eligible dishes per page")
+    cursor: str | None = Field(None, max_length=1024)
     cuisine: str | None = None
     veg: bool = False
     max_price: int | None = Field(None, gt=0)
@@ -70,14 +72,6 @@ def stage(order, now):
     return "ACCEPTED" if elapsed >= 10 else "PLACED"
 
 
-def menu_rows(db, profile, query, now):
-    stmt = select(restaurants.c.data, dishes.c.data).join(dishes)
-    if query.restaurant:
-        stmt = stmt.where(restaurants.c.id == query.restaurant)
-    records = list(db.execute(stmt.order_by(restaurants.c.id, dishes.c.id)))
-    return _commerce_rs.filter_menu(records, profile, query.model_dump(), now)
-
-
 def quote(db, user, items, now, destination=None, limits=None):
     if not items:
         return dict(items=[], total=0)
@@ -118,6 +112,7 @@ def install(app, engine, users, permissions):
                    Column("owner", ForeignKey(users.c.id), index=True, nullable=False),
                    Column("data", JSON, nullable=False), keep_existing=True)
     schema.create_all(engine)
+    install_indexes(engine)
 
     def route(name):
         path = "/api/" + name
@@ -132,15 +127,21 @@ def install(app, engine, users, permissions):
             return {}, None
         return row.items, row.preview
 
-    @route("search_restaurants")
     def search(request: Request, query: Search):
         with engine.connect() as db:
-            return menu_rows(db, request.state.user.profile, query, clock())
+            return page(db, request.state.user, query, clock())
 
-    @route("get_menu")
     def menu(request: Request, query: Search):
         require(query.restaurant, "Specify restaurant", 422)
         return search(request, query)
+
+    @route("search_restaurants")
+    def search_http(request: Request, query: Search):
+        return rest_page(request, search(request, query))
+
+    @route("get_menu")
+    def menu_http(request: Request, query: Search):
+        return rest_page(request, menu(request, query))
 
     @route("add_to_cart")
     def edit(request: Request, change: Edit):

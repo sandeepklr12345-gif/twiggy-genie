@@ -85,6 +85,12 @@ async def exercise(base, now, real):
             assert (await call(first, "search_restaurants", query))["restaurants"]
             menu = await call(first, "get_menu", dict(query, restaurant=shop))
             assert menu["restaurants"][0]["id"] == shop
+            small = dict(query, restaurant=shop, page_size=1)
+            page = await call(first, "get_menu", small)
+            continued = dict(small, cursor=page["next_cursor"])
+            await call(second, "get_menu", continued, True)
+            following = await call(first, "get_menu", continued)
+            assert following["restaurants"][0]["menu"] == menu["restaurants"][0]["menu"][1:2]
             await call(first, "view_cart", {"owner": b}, True)
             await call(first, "add_to_cart", dict(dish=nut, quantity=1), True)
             edit = dict(dish=dish, quantity=1)

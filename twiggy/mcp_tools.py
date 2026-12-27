@@ -36,6 +36,7 @@ class Venue(Model):
 
 class Results(Model):
     restaurants: list[Venue]
+    next_cursor: str | None = Field(None, description="Repeat the same query with this cursor until omitted")
 
 
 class Line(Model):
@@ -129,9 +130,7 @@ def attach(app, handlers, permissions):
             args = () if source is Empty else (params,)
             with span("commerce." + name):
                 value = await run_in_threadpool(handlers[name], request, *args)
-            if target is Results:
-                value = {"restaurants": value}
-            elif target is Checkout:
+            if target is Checkout:
                 value = {"result": value}
             return target.model_validate(value).model_dump(mode="json", exclude_unset=True)
         except HTTPException as exc:

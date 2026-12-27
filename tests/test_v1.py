@@ -8,6 +8,8 @@ from sqlalchemy import create_engine
 
 from twiggy.identity import create_app
 from scripts.seed_v1 import CITIES, load
+from scripts.benchmark import reference
+from twiggy.commerce import Search
 
 pytestmark = pytest.mark.skipif(not os.getenv("TWIGGY_DATA"), reason="Set TWIGGY_DATA to v1 folder")
 
@@ -80,3 +82,31 @@ def test_injected_restaurant(service):
     assert all("peanut" not in d["allergens"] for d in results[0]["menu"])
     call("add_to_cart", dict(dish="D0156", quantity=1), 403)
     call("place_order", dict(confirmation_id="untrusted"), 409)
+
+
+def test_all_cities_paged_against_reference(service, dataset):
+    venues = {s.id: s.model_dump() for s in dataset.restaurants}
+    rows = sorted([(venues[d.restaurant], d.model_dump()) for d in dataset.dishes],
+                  key=lambda pair: (pair[0]["id"], pair[1]["id"]))
+    for city in sorted(CITIES):
+        profile = dict(city=city, diet="veg", budget=400, allergens=["peanuts"])
+        token = service.post("/api/eval/token", json=profile).json()["token"]
+        first = next(s for s in dataset.restaurants if s.city == city)
+        query = dict(destination=dict(lat=first.lat, lon=first.lon), page_size=37)
+        expected = reference(rows, profile, Search(**query).model_dump(), 1800000000)
+        actual = []
+        for _ in range(15):
+            response = service.post("/api/search_restaurants", json=query, headers={
+                "Authorization": "Bearer " + token, "Accept-Encoding": "br"})
+            assert response.status_code == 200
+            if len(response.content) >= 1024:
+                assert response.headers["content-encoding"] == "br"
+            items = [food for venue in response.json() for food in venue["menu"]]
+            assert len(items) <= 37
+            actual.extend(items)
+            if "x-next-cursor" not in response.headers:
+                break
+            query["cursor"] = response.headers["x-next-cursor"]
+        else:
+            pytest.fail("Cursor did not terminate")
+        assert actual == [food for venue in expected for food in venue["menu"]]
