@@ -139,6 +139,16 @@ def parse(text, guess):
                              if name.partition(" ")[2] == dish[1]]
                 if get_close_matches(previous[-1], modifiers, n=1, cutoff=0.84):
                     prefs["dish"] = previous[-1] + " " + dish[1]
+    elif not any(prefs.get(k) for k in ("dish", "cuisine", "goal")):
+        # Preserve unfamiliar names instead of treating a price cap as permission
+        # to select an unrelated dish. Retrieval still has to match the name.
+        target = re.match(r"^(?:please )?(?:order|add|get me|find|recommend|suggest) "
+                          r"(?:(?:one|two|three|four|\d+) )?([a-z][a-z -]{0,69}?)"
+                          r"(?=\s+(?:under|below|within|without|no|for|in|up to|at most)\b|,|$)", text.strip())
+        if target and not set(target[1].split()) & {"something", "anything", "whatever", "under", "within"}:
+            words = [word for word in target[1].split() if word not in generic | {"an", "please", "me"}]
+            if words:
+                prefs["dish"] = " ".join(words)
     return Preferences.model_validate(prefs)
 
 

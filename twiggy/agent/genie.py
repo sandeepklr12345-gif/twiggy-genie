@@ -175,9 +175,16 @@ def workflow(session, memory, profile, destination, history, intent_cache=None, 
             failures.labels("provider").inc()
         emit("parser", mode)
         if text in {"one more", "another one", "add another"}:
-            if not memory.get("selected"):
+            selected = memory.get("selected")
+            if not selected:
                 return finish("Which dish would you like more of?")
-            change["quantity"] = memory.get("prefs", {}).get("quantity", 1) + 1
+            cart = await tool("view_cart")
+            if len(cart["items"]) != 1 or cart["items"][0]["id"] != selected["id"]:
+                return finish("Which cart item would you like to increase?")
+            change["quantity"] = cart["items"][0]["quantity"] + 1
+            if change["quantity"] > 30:
+                return finish("Quantity must be between 1 and 30.")
+            text = "make it " + str(change["quantity"])
         recommend = bool(re.search(r"\b(?:recommend|suggest|recommendations|suggestions)\b", text)
                          and not re.match(r"^(?:please )?(?:order|add|get me)\b", text))
         if not recommend and not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
@@ -198,6 +205,8 @@ def workflow(session, memory, profile, destination, history, intent_cache=None, 
                 replacement = parse(target, type(guess)()).dish
                 if replacement:
                     prefs["dish"] = replacement
+                elif not re.search(r"\b(?:something|anything|milder|less spicy)\b", target):
+                    return finish(f"I couldn't identify {target} as a replacement. Which dish should I use?")
             if "milder" in text:
                 prefs["spicy"] = False
         memory["prefs"] = prefs
@@ -261,7 +270,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None, 
             venues = results["restaurants"]
             seen = set()
             while cursor := results.get("next_cursor"):
-                if cursor in seen:
+                if cursor in seen or len(seen) >= 12:
                     raise StopTurn("Search interrupted. Please try again.")
                 seen.add(cursor)
                 results = await tool("search_restaurants", **query, cursor=cursor)
