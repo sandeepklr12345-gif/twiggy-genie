@@ -18,6 +18,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build deployment image and verify runtime assets
+        run: |
+          docker build -t twiggy:check .
+          docker run --rm --network none twiggy:check python -c "import os; from twiggy.browser import demo_page; assert os.getuid() != 0 and b'Ask Genie' in demo_page().body"
+
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
