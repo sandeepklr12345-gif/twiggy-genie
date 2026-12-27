@@ -17,7 +17,8 @@ from pydantic import Field, ValidationError
 
 from twiggy.catalog import Dish, Model, Point
 from twiggy.browser import demo_page
-from twiggy.agent.intent import infer, parse
+from twiggy.agent.intent import infer, normalize, parse
+from twiggy.agent.extras import attach_tracking, usual
 from twiggy.observability import span, failures
 
 
@@ -31,6 +32,7 @@ class State(TypedDict, total=False):
     next_node: str
     quantity: int
     swap: bool
+    repeat_id: str
 
 
 @asynccontextmanager
@@ -51,7 +53,7 @@ class StopTurn(Exception):
     pass
 
 
-def workflow(session, memory, profile, destination):
+def workflow(session, memory, profile, destination, history):
     def emit(kind, value):
         get_stream_writer()({"event": kind, "data": value})
 
@@ -69,15 +71,21 @@ def workflow(session, memory, profile, destination):
         return {"next_node": END}
 
     async def decide(state):
-        text = state["text"]
+        text = normalize(state["text"])
         if text in {"yes", "confirm", "haan", "yes please"}:
             if memory.get("pending") and memory.get("destination") == destination:
                 return {"next_node": "checkout"}
             memory.pop("pending", None)
             return finish("There is no current approval. Would you like to preview the cart?")
         memory.pop("pending", None)
-        if text in {"no", "stop", "no thanks"}:
+        if text in {"no", "stop", "no thanks", "nahi", "nahin"}:
             return finish("Nothing ordered. Your cart is unchanged.")
+        if text in {"my usual", "order my usual", "same as last time", "wahi dobara"}:
+            last = await asyncio.to_thread(usual, *history)
+            if not last:
+                return finish("I need a previous single-dish order. What would you like instead?")
+            dish, quantity = last
+            return {"next_node": "select", "quantity": quantity, "repeat_id": dish, "swap": False}
         if text in {"track", "track order", "where is my order", "cancel order"}:
             if not memory.get("order"):
                 return finish("There is no recent order in this session.")
@@ -90,7 +98,8 @@ def workflow(session, memory, profile, destination):
             if not cart["items"] or text in {"cart", "view cart"}:
                 return finish(f"Cart total ₹{cart['total']}.")
             return {"next_node": "preview"}
-        swap = bool(re.search(r"\b(swap|replace|less spicy|milder)\b", text))
+        swap = bool(re.search(r"\b(swap|replace)\b", text) or
+                    (memory.get("selected") and re.search(r"\b(less spicy|milder)\b", text)))
         if swap and not memory.get("selected"):
             return finish("Which dish should I replace?")
         if text in {"hi", "hello", "something nice", "anything", "order food"}:
@@ -126,10 +135,14 @@ def workflow(session, memory, profile, destination):
         if not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
                 or "spicy" in prefs or prefs.get("budget")):
             return finish("What dish or cuisine would you like?")
-        return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap}
+        return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap, "text": text}
 
     async def select(state):
-        prefs = memory["prefs"]
+        prefs = dict(memory.get("prefs", {}))
+        if state.get("repeat_id"):
+            prefs.pop("dish", None)
+            prefs.setdefault("avoid", [])
+            prefs["quantity"] = state["quantity"]
         current = memory.get("selected")
         qty = state["quantity"]
         budget = min(profile["budget"], prefs.get("budget", profile["budget"]))
@@ -165,6 +178,8 @@ def workflow(session, memory, profile, destination):
                 continue
             for row in restaurant["menu"]:
                 food = Dish(**{k: v for k, v in row.items() if k != "eta"})
+                if state.get("repeat_id") and food.id != state["repeat_id"]:
+                    continue
                 if not food.allowed(allowed) or food.price * qty > budget:
                     continue
                 if prefs.get("dish", "").casefold() not in food.name.casefold():
@@ -178,6 +193,8 @@ def workflow(session, memory, profile, destination):
                     continue
                 matches.append((row, restaurant["name"]))
         if not matches:
+            if state.get("repeat_id"):
+                return finish("Your last dish is unavailable within your limits. What else should I try?")
             for field in ("dish", "venue", "cuisine"):
                 prefs.pop(field, None)
             return finish("No eligible match within your constraints. Which alternative should I try?")
@@ -186,7 +203,7 @@ def workflow(session, memory, profile, destination):
         if cart["items"]:
             args["replace_dish"] = current["id"]
         updated = await tool("add_to_cart", **args)
-        memory.update(selected=item, venue=venue)
+        memory.update(selected=item, venue=venue, prefs=prefs)
         emit("cart", updated)
         emit("reply", f"{venue} · {item['diet']} · spice {item['spice']}/5. "
              f"Fastest eligible match within ₹{budget}.")
@@ -229,6 +246,7 @@ def workflow(session, memory, profile, destination):
 
 
 def attach_chat(app, permissions, public):
+    attach_tracking(app, permissions)
     memories = {}
     busy = set()
     public.add(("GET", "/genie"))
@@ -256,7 +274,7 @@ def attach_chat(app, permissions, public):
             try:
                 async with connection(request) as session:
                     agent = workflow(session, memory, request.state.user.profile,
-                                     turn.destination.model_dump())
+                                     turn.destination.model_dump(), (app.state.db_engine, request.state.user.id))
                     try:
                         async for event in agent.astream(
                                 {"text": turn.message.casefold().strip(" .!?")}, stream_mode="custom"):

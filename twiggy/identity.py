@@ -148,7 +148,7 @@ def create_app():
             auth = request.headers.get("authorization")
             if len(request.headers.getlist("authorization")) > 1:
                 return JSONResponse({"detail": "Ambiguous credentials"}, 401)
-            if path in {"/mcp", "/api/genie"}:
+            if path in {"/mcp", "/api/genie", "/api/genie/status"}:
                 origin = request.headers.get("origin")
                 if origin and path == "/mcp" and origin != os.getenv("MCP_ALLOWED_ORIGIN"):
                     return JSONResponse({"detail": "Origin denied"}, 403)

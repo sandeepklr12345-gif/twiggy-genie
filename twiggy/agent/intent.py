@@ -23,6 +23,26 @@ class Preferences(Model):
     avoid: list[str] = Field(default_factory=list)
 
 
+def normalize(text):
+    """Translate limited Romanized ordering phrases before extracting constraints."""
+    text = text.casefold()
+    for source, target in [
+        (r"do kar do|do karo", "make it two"),
+        (r"ek kar do", "make it one"),
+        (r"kam (?:teekha|tikha|mirch)", "less spicy"),
+        (r"teekha|tikha|teekhi|chatpata", "spicy"),
+        (r"shakahari|shaakahari", "vegetarian"),
+        (r"moongfali|mungfali|moongphali", "peanut"),
+        (r"doodh", "milk"), (r"anda|ande", "egg"),
+        (r"(peanuts?|milk|egg|dairy|gluten|soy|nuts?) (?:ke bina|nahi(?: chahiye)?|mat dalna)", r"no \1"),
+        (r"bina", "without"),
+        (r"(\d+) (?:rupaye |rupees |rs )?(?:ke andar|se kam|tak)", r"under \1"),
+        (r"(\d+) (?:minute|minut|min) (?:mein|me)", r"\1 minutes"),
+    ]:
+        text = re.sub(r"\b(?:" + source + r")\b", target, text)
+    return text
+
+
 async def infer(text):
     endpoint = os.getenv("GENIE_LLM_URL")
     if not endpoint:
