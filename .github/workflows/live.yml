@@ -1,0 +1,50 @@
+name: Live simulation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/smoke_live.py
+      - .github/workflows/live.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twiggy-live
+  cancel-in-progress: false
+
+jobs:
+  external-client:
+    if: github.repository == 'sandeepklr12345-gif/twiggy-genie' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      BASE: https://twiggy-genie-j19y.onrender.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Exercise both identities and all eight tools over HTTPS
+        run: |
+          python -m pip install -q mcp==1.26.0 httpx==0.28.1
+          python -m scripts.smoke_live --base-url "$BASE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Confirm discovery from MCP Inspector CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/inspector" --ignore-scripts --no-audit --no-fund @modelcontextprotocol/inspector@2.21.0
+          token=$(curl -fsS --max-time 30 -H 'Content-Type: application/json' \
+            -d '{"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":500}' \
+            "$BASE/api/eval/token" | jq -er .token)
+          echo "::add-mask::$token"
+          trap 'curl -fsS --max-time 15 -X POST -H "Authorization: Bearer $token" "$BASE/api/logout" >/dev/null' EXIT
+          "$RUNNER_TEMP/inspector/node_modules/.bin/mcp-inspector" --cli "$BASE/mcp" \
+            --transport http --header "Authorization: Bearer $token" --method tools/list > "$RUNNER_TEMP/tools.json"
+          jq -er '.tools | map(.name) | sort == ["add_to_cart","cancel_order","get_menu","place_order","preview_order","search_restaurants","track_order","view_cart"]' "$RUNNER_TEMP/tools.json"

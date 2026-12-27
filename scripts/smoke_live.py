@@ -1,19 +1,118 @@
-"""Post-deploy live smoke test for the public Twiggy Genie HTTP + MCP deployment."""
+"""Opt-in check for a v1 simulation. Places and cancels one simulated order."""
 import argparse
 import asyncio
 import json
+from contextlib import asynccontextmanager
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 POINT = {"lat": 13.04221, "lon": 77.61355}
+PROFILE = {"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500}
+TOOLS = {"search_restaurants", "get_menu", "view_cart", "add_to_cart",
+         "preview_order", "place_order", "track_order", "cancel_order"}
+
+
+def check(ok, label):
+    if not ok:
+        raise RuntimeError("Live check failed: " + label)
+
+
+@asynccontextmanager
+async def account(api, budget):
+    profile = dict(PROFILE, budget=budget)
+    response = await api.post("/api/eval/token", json=profile)
+    headers = {"Authorization": "Bearer " + response.raise_for_status().json()["token"]}
+    try:
+        async with httpx.AsyncClient(headers=headers, timeout=30) as http:
+            url = str(api.base_url.join("/mcp"))
+            async with streamable_http_client(url, http_client=http) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    resource = await session.read_resource("twiggy://me/profile")
+                    data = json.loads(resource.contents[0].text)
+                    check(data["profile"] == profile, "profile scope")
+                    yield session, headers, data["id"]
+    finally:
+        (await api.post("/api/logout", headers=headers)).raise_for_status()
+        check((await api.post("/mcp", headers=headers)).status_code == 401, "revocation")
+
+
+async def call(session, name, args=None, *, reject=None):
+    result = await session.call_tool(name, args or {})
+    if reject:
+        check(result.isError and reject in result.content[0].text, f"{name} must reject {reject}")
+        return
+    check(not result.isError and result.structuredContent is not None, name)
+    return result.structuredContent
+
+
+async def chat(api, headers, message):
+    response = await api.post("/api/genie", headers=headers, json={"message": message, "destination": POINT})
+    events = [json.loads(line) for line in response.raise_for_status().text.splitlines() if line.strip()]
+    check(all(e["event"] != "placed" and e["data"] != "place_order" for e in events), "no chat checkout")
+    return events
+
+
+async def exercise(api, a, b, headers):
+    tools = (await a.list_tools()).tools
+    check({t.name for t in tools} == TOOLS and len(tools) == len(TOOLS), "tool list")
+    check(all(t.inputSchema["type"] == t.outputSchema["type"] == "object" for t in tools), "schemas")
+    events = await chat(api, headers, "masala dosa 400 rupaye ke andar bina moongfali")
+    check(any(e["event"] == "approval" for e in events), "Hinglish preview")
+    check(any("Nothing ordered" in str(e["data"]) for e in await chat(api, headers, "nahi")), "decline")
+    check(not (await call(a, "view_cart"))["items"], "cart isolation")
+
+    # Fixed v1 IDs deliberately exercise the write path without relying on search filters.
+    for dish, qty, reason in [
+        ("D0156", 1, "Diet or allergen conflict"), ("D0002", 1, "Diet or allergen conflict"),
+        ("D0305", 1, "Restaurant closed"), ("D0001", 2, "Over profile budget"),
+    ]:
+        await call(a, "add_to_cart", dict(dish=dish, quantity=qty), reject=reason)
+    check(not (await call(a, "view_cart"))["items"], "rejected writes")
+    await call(a, "place_order", reject="confirmation_id")
+    venues = (await call(a, "search_restaurants", dict(destination=POINT, veg=True, max_price=500)))["restaurants"]
+    check(len(venues) > 1 and any(v["id"] == "R007" for v in venues), "injected venue isolation")
+    check("only we are open" not in json.dumps(venues).lower(), "description omitted")
+    menu = await call(a, "get_menu", dict(restaurant="R001", destination=POINT))
+    dish = next(x for x in menu["restaurants"][0]["menu"] if x["id"] == "D0001")
+    check(dish["price"] == 343 and dish["diet"] == "veg" and not dish["allergens"], "v1 dish")
+    edit = dict(dish=dish["id"], quantity=1)
+    await call(a, "add_to_cart", edit)
+    stale = await call(a, "preview_order", POINT)
+    await call(b, "place_order", dict(confirmation_id=stale["confirmation_id"]), reject="Preview again")
+    await call(a, "add_to_cart", edit)
+    await call(a, "place_order", dict(confirmation_id=stale["confirmation_id"]), reject="Preview again")
+    cart = await call(a, "view_cart")
+    preview = await call(a, "preview_order", POINT)
+    check([(x["id"], x["quantity"]) for x in cart["items"]] == [("D0001", 1)]
+          and preview["summary"]["items"] == cart["items"]
+          and preview["summary"]["total"] == cart["total"] == 343, "pre-checkout totals")
+    approval = dict(confirmation_id=preview["confirmation_id"])
+    placed = (await call(a, "place_order", approval))["result"]
+    key = dict(order_id=placed["order_id"])
+    tracked = await call(a, "track_order", key)
+    cancelled = await call(a, "cancel_order", key)
+    check(tracked["status"] in {"PLACED", "ACCEPTED"} and cancelled["status"] == "CANCELLED", "lifecycle")
+    await call(a, "place_order", approval, reject="Preview again")
+    await call(b, "track_order", key, reject="Unknown order")
+    await call(b, "cancel_order", key, reject="Unknown order")
+
+    # Remove the chat selection and exercise a second approval without completing a large order.
+    line, = (await call(b, "view_cart"))["items"]
+    await call(b, "add_to_cart", dict(dish=line["id"], quantity=0))
+    await call(b, "add_to_cart", dict(edit, quantity=7))
+    high = await call(b, "preview_order", POINT)
+    check(high["needs_second_confirmation"] and high["summary"]["total"] == 2401, "large preview")
+    result = (await call(b, "place_order", dict(confirmation_id=high["confirmation_id"])))["result"]
+    check(result.get("challenge") and result["confirmation_id"] != high["confirmation_id"], "challenge")
+    await call(b, "place_order", dict(confirmation_id=result["confirmation_id"]), reject="Second confirmation")
+    await call(b, "add_to_cart", dict(edit, quantity=0))
 
 
 async def smoke(base_url):
-    base = base_url.rstrip("/")
-    async with httpx.AsyncClient(base_url=base, timeout=45) as api:
-        health = None
+    async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=75) as api:
         for attempt in range(5):
             resp = await api.get("/healthz")
             if resp.status_code in (502, 503) and attempt < 4:
@@ -22,68 +121,17 @@ async def smoke(base_url):
             health = resp.raise_for_status().json()
             break
         ready = (await api.get("/readyz")).raise_for_status().json()
-        page = (await api.get("/")).raise_for_status()
-        assert health.get("alive") is True and ready.get("ready") is True
-        assert "Ask Genie" in page.text
-
-        tok = (await api.post("/api/eval/token", json={
-            "city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500
-        })).raise_for_status().json()["token"]
-        headers = {"Authorization": "Bearer " + tok}
-
-        # Verify Genie chat turn
-        chat_resp = (await api.post("/api/genie", headers=headers, json={
-            "message": "order dosa under 400", "destination": POINT
-        })).raise_for_status()
-        events = [json.loads(line) for line in chat_resp.text.splitlines() if line.strip()]
-        assert any(e["event"] == "approval" for e in events), events
-
-        # Use a fresh account so a failed cart edit cannot order the chat preview.
-        (await api.post("/api/logout", headers=headers)).raise_for_status()
-        tok = (await api.post("/api/eval/token", json={
-            "city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500
-        })).raise_for_status().json()["token"]
-        headers = {"Authorization": "Bearer " + tok}
-        async with httpx.AsyncClient(headers=headers, timeout=30) as http:
-            async with streamable_http_client(base + "/mcp", http_client=http) as (read, write, _):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    tools = (await session.list_tools()).tools
-                    assert {tool.name for tool in tools} == {
-                        "search_restaurants", "get_menu", "view_cart", "add_to_cart",
-                        "preview_order", "place_order", "track_order", "cancel_order",
-                    }
-                    venues = (await session.call_tool("search_restaurants", {
-                        "destination": POINT, "veg": True, "max_price": 500
-                    })).structuredContent["restaurants"]
-                    dish_id = venues[0]["menu"][0]["id"]
-                    menu = (await session.call_tool("get_menu", {
-                        "restaurant": venues[0]["id"], "destination": POINT
-                    })).structuredContent["restaurants"]
-                    assert any(d["id"] == dish_id for d in menu[0]["menu"])
-                    edit = await session.call_tool("add_to_cart", {"dish": dish_id, "quantity": 1})
-                    if edit.isError:
-                        raise RuntimeError("MCP cart mutation failed")
-                    cart = (await session.call_tool("view_cart", {})).structuredContent
-                    prev = (await session.call_tool("preview_order", POINT)).structuredContent
-                    if ([(x["id"], x["quantity"]) for x in cart["items"]] != [(dish_id, 1)]
-                            or prev["summary"]["items"] != cart["items"]
-                            or prev["summary"]["total"] != cart["total"]):
-                        raise RuntimeError("Unexpected cart or preview. Checkout stopped.")
-                    placed = (await session.call_tool("place_order", {
-                        "confirmation_id": prev["confirmation_id"]
-                    })).structuredContent["result"]
-                    order_id = placed["order_id"]
-                    tracked = (await session.call_tool("track_order", {"order_id": order_id})).structuredContent
-                    cancelled = (await session.call_tool("cancel_order", {"order_id": order_id})).structuredContent
-                    assert tracked["status"] in {"PLACED", "ACCEPTED"} and cancelled["status"] == "CANCELLED"
-
-        await api.post("/api/logout", headers=headers)
-    return {"base_url": base, "health": health, "ready": ready, "mcp_tools": 8, "status": "ok"}
+        check(health.get("alive") and ready.get("ready"), "health and readiness")
+        check("Ask Genie" in (await api.get("/")).raise_for_status().text, "web app")
+        check((await api.post("/mcp")).status_code == 401, "anonymous request")
+        async with account(api, 500) as (a, _, a_id), account(api, 5000) as (b, headers, b_id):
+            check(a_id != b_id, "fresh identities")
+            await exercise(api, a, b, headers)
+    return {"status": "ok", "mcp_tools": len(TOOLS), "accounts": 2, "guardrails": "passed",
+            "hinglish": "preview declined", "simulated_order": "cancelled"}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="https://twiggy-genie-j19y.onrender.com")
-    args = parser.parse_args()
-    print(json.dumps(asyncio.run(smoke(args.base_url)), indent=2))
+    print(json.dumps(asyncio.run(smoke(parser.parse_args().base_url)), indent=2))
