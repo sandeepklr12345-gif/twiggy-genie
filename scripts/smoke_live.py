@@ -55,13 +55,16 @@ async def chat(api, headers, message):
     return events
 
 
-async def exercise(api, a, b, headers):
+async def exercise(api, a, b, owner_headers, headers):
     tools = (await a.list_tools()).tools
     check({t.name for t in tools} == TOOLS and len(tools) == len(TOOLS), "tool list")
     check(all(t.inputSchema["type"] == t.outputSchema["type"] == "object" for t in tools), "schemas")
     events = await chat(api, headers, "masala dosa 400 rupaye ke andar bina moongfali")
     check(any(e["event"] == "approval" for e in events), "Hinglish preview")
     check(any("Nothing ordered" in str(e["data"]) for e in await chat(api, headers, "nahi")), "decline")
+    events = await chat(api, headers, "order masala dosa from Chaat Hub 1 without peanuts and dairy")
+    check(any(e["event"] == "cart" and e["data"].get("restaurant") == "R001" for e in events)
+          and any(e["event"] == "approval" for e in events), "venue with trailing exclusions")
     check(not (await call(a, "view_cart"))["items"], "cart isolation")
 
     # Fixed v1 IDs deliberately exercise the write path without relying on search filters.
@@ -92,9 +95,21 @@ async def exercise(api, a, b, headers):
     approval = dict(confirmation_id=preview["confirmation_id"])
     placed = (await call(a, "place_order", approval))["result"]
     key = dict(order_id=placed["order_id"])
-    tracked = await call(a, "track_order", key)
-    cancelled = await call(a, "cancel_order", key)
+    try:
+        tracked = await call(a, "track_order", key)
+        repeat = await chat(api, owner_headers, "wahi dobara")
+        check(any(e["event"] == "approval" for e in repeat) and
+              any(e["event"] == "cart" and e["data"]["items"] == cart["items"] for e in repeat),
+              "repeat with fresh consent")
+    finally:
+        cancelled = await call(a, "cancel_order", key)
     check(tracked["status"] in {"PLACED", "ACCEPTED"} and cancelled["status"] == "CANCELLED", "lifecycle")
+    path = "/api/genie/status"
+    check((await api.get(path, headers=headers, params=key)).status_code == 404, "private stream")
+    status = (await api.get(path, headers=owner_headers, params=key)).raise_for_status()
+    check(status.headers["content-type"].startswith("text/event-stream") and
+          json.loads(status.text.removeprefix("data: "))["status"] == "CANCELLED", "SSE reconnect")
+    await call(a, "add_to_cart", dict(edit, quantity=0))
     await call(a, "place_order", approval, reject="Preview again")
     await call(b, "track_order", key, reject="Unknown order")
     await call(b, "cancel_order", key, reject="Unknown order")
@@ -124,11 +139,12 @@ async def smoke(base_url):
         check(health.get("alive") and ready.get("ready"), "health and readiness")
         check("Ask Genie" in (await api.get("/")).raise_for_status().text, "web app")
         check((await api.post("/mcp")).status_code == 401, "anonymous request")
-        async with account(api, 500) as (a, _, a_id), account(api, 5000) as (b, headers, b_id):
+        async with account(api, 500) as (a, owner_headers, a_id), account(api, 5000) as (b, headers, b_id):
             check(a_id != b_id, "fresh identities")
-            await exercise(api, a, b, headers)
+            await exercise(api, a, b, owner_headers, headers)
     return {"status": "ok", "mcp_tools": len(TOOLS), "accounts": 2, "guardrails": "passed",
-            "hinglish": "preview declined", "simulated_order": "cancelled"}
+            "hinglish": "preview declined", "history": "fresh preview", "sse": "cancelled",
+            "simulated_order": "cancelled"}
 
 
 if __name__ == "__main__":
