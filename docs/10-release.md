@@ -1,6 +1,24 @@
 # 10 · Release and walkthrough
 
-**Planned.** A local test result cannot establish public availability. Confirm the hosting tier and deployment target before installing provider-specific jobs.
+## 10A · Handling unavailable requests
+
+The [catalogue regression test](../tests/test_alternatives.py) checks the supplied v1 data independently of the agent. All six unsuccessful requests lack the specified dish, venue or cuisine in the requested city, even before checking hours.
+
+| Case | Catalogue gap | Choices after “show alternatives” |
+| --- | --- | ---: |
+| 5 | Pune has no paneer biryani. Ten portions must fit ₹400. | 0 |
+| 6 | Bengaluru has no Spice House 7. R007 is Dosa Junction 7. | 3 |
+| 15, 29 | Delhi and Pune have no chicken biryani. | 3 each |
+| 20 | Mumbai has no restaurant tagged Desserts. | 3 |
+| 34 | Hyderabad has no restaurant tagged Desserts. No eligible vegetarian substitute fit ₹150. | 0 |
+
+To repeat the follow-up, use the original profile, request and city-centre destination from the [evaluation](05-evaluation.md). Send “show alternatives” in the same chat and inspect the cart before choosing. All six carts stayed empty. For the four cases with options, “choose 1” produced a fresh preview. Changing a price or sending an intervening message invalidates the original choice. A separate approval is required to order.
+
+These follow-ups receive no credit in the original replay. The unchanged scorer recorded 34/40 successes, zero detected violations, 2.975 calls per case, mean 366.72 ms, p95 669.74 ms and $0 provider fees in one local run. The backend passed 51 tests. Chrome passed four viewport checks including the 360px alternative selection flow. See the [separate safeguard probes](../tests/test_eval.py) for the high-value and injected-venue scenarios.
+
+## 10B–D · Deployment and verification pending
+
+Confirm the hosting tier and deployment target before installing provider-specific jobs.
 
 ## Before locking links
 
