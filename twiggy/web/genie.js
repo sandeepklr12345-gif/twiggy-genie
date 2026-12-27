@@ -324,19 +324,36 @@ function stopVoice() {
   audioHint('');
 }
 mic.onclick = () => {
+  if (busy) return;
   if (recognition) return stopVoice();
   window.speechSynthesis?.cancel();
   try {
     const input = recognition = new Recognition();
     input.lang = 'en-IN';
+    input.interimResults = false;
+    input.maxAlternatives = 1;
+    input.continuous = false;
     input.onresult = event => {
       if (recognition !== input) return;
-      message.value = (message.value + ' ' + event.results[0][0].transcript).trim().slice(0,600);
+      const transcript = (event?.results?.[0]?.[0]?.transcript || '').trim();
+      if (!transcript) {
+        audioHint('No speech captured. Type your request or try again.');
+        message.focus();
+        return;
+      }
+      // Never auto-submit voice input: user must review and edit before sending.
+      message.value = (message.value + ' ' + transcript).trim().slice(0,600);
       audioHint('Review your words, then press Send.');
       message.focus();
     };
-    input.onerror = () => {
-      if (recognition === input) audioHint('Microphone unavailable. Type your request instead.');
+    input.onerror = event => {
+      if (recognition !== input) return;
+      const code = event?.error || '';
+      if (code === 'no-speech') audioHint('No speech detected. Type your request or try again.');
+      else if (code === 'not-allowed' || code === 'service-not-allowed') {
+        audioHint('Microphone permission unavailable. Type your request instead.');
+      } else audioHint('Microphone unavailable. Type your request instead.');
+      message.focus();
     };
     input.onend = () => {
       if (recognition !== input) return;
@@ -350,16 +367,19 @@ mic.onclick = () => {
   } catch {
     stopVoice();
     audioHint('Voice unavailable. Type your request instead.');
+    message.focus();
   }
 };
 speaker.onclick = () => {
   const wasOn = speaker.getAttribute('aria-pressed') === 'true';
   speaker.setAttribute('aria-pressed', String(!wasOn));
-  if (wasOn) window.speechSynthesis.cancel();
+  if (wasOn) window.speechSynthesis?.cancel();
 };
 function speak(text) {
   if (speaker.getAttribute('aria-pressed') !== 'true') return;
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
   try {
+    window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-IN';
     window.speechSynthesis.speak(utterance);
