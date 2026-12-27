@@ -292,8 +292,10 @@ def attach_chat(app, permissions, public):
     memories = {}
     busy = set()
     public.add(("GET", "/genie"))
+    public.add(("GET", "/"))
     permissions["POST", "/api/genie"] = {"customer", "evaluator"}
 
+    @app.get("/")
     @app.get("/genie")
     def page():
         return demo_page()

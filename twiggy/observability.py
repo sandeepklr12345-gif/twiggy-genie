@@ -71,7 +71,11 @@ class Observe:
         with span(path, trace.SpanKind.SERVER, parent) as current:
             current.set_attribute("request.id", rid)
             try:
-                limit = float(os.getenv("GENIE_LLM_TIMEOUT", "45")) + 35 if path == "/api/genie" else 20
+                limit = 20
+                if path == "/api/genie":
+                    limit = float(os.getenv("GENIE_LLM_TIMEOUT", "45")) + 35
+                elif path == "/api/genie/status":
+                    limit = 65  # Twelve snapshots at five-second intervals plus transport time.
                 async with asyncio.timeout(limit):
                     await self.app(scope, receive, forward)
             except Exception as exc:

@@ -98,11 +98,14 @@ class Catalog(Model):
         return self
 
     def seed(self, engine):
-        schema.create_all(engine, tables=[restaurants, dishes])
         with engine.begin() as db:
-            db.execute(restaurants.insert(), [dict(id=r.id, data=r.model_dump()) for r in self.restaurants])
-            db.execute(dishes.insert(), [dict(id=d.id, restaurant=d.restaurant, data=d.model_dump())
-                                         for d in self.dishes])
+            schema.create_all(db, tables=[restaurants, dishes])
+            self.insert_into(db)
+
+    def insert_into(self, db):
+        db.execute(restaurants.insert(), [dict(id=r.id, data=r.model_dump()) for r in self.restaurants])
+        db.execute(dishes.insert(), [dict(id=d.id, restaurant=d.restaurant, data=d.model_dump())
+                                     for d in self.dishes])
 
 
 if __name__ == "__main__":
