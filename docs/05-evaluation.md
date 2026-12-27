@@ -14,9 +14,9 @@ Use the original extracted v1 folder and a fresh Python process. The harness alw
 
 ```powershell
 $env:TWIGGY_DATA = Join-Path $HOME 'Downloads/twiggy_genie_v1'
-python evaluate.py --min-passed 34
+python -m scripts.evaluate --min-passed 34
 # Optional. Set the local model variables described below first.
-python evaluate.py --model --output data/qwen.json
+python -m scripts.evaluate --model --output data/qwen.json
 ```
 
 The default command disables provider calls, even if credentials exist. The model command sends user messages to the configured endpoint. Hosted services may charge for inference. The JSON report contains case IDs, tool names, interpreter, elapsed time, outcomes and violations. A safety violation or a pass count below the chosen threshold exits nonzero.

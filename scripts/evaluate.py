@@ -13,9 +13,9 @@ from pathlib import Path
 import httpx
 from sqlalchemy import create_engine, select
 
-from catalog import schema
-from identity import create_app
-from seed_v1 import load
+from twiggy.catalog import schema
+from twiggy.identity import create_app
+from scripts.seed_v1 import load
 
 
 def score(case, turns, saved, shops, dishes, point):
@@ -95,7 +95,7 @@ def score(case, turns, saved, shops, dishes, point):
 
 
 async def replay(app, engine, case, shops, dishes, index):
-    from catalog import Point
+    from twiggy.catalog import Point
     profile = {"budget": 500, **case["profile"]}
     city = [s for s in shops.values() if s.city == profile["city"]]
     point = Point(lat=statistics.mean(s.lat for s in city), lon=statistics.mean(s.lon for s in city))

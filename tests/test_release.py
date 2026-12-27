@@ -6,6 +6,9 @@ def test_release_success_and_failed_health_rollback(tmp_path):
     for name in ("stable", "candidate"):
         path = tmp_path / "releases" / name
         path.mkdir(parents=True)
+        if name == "candidate":
+            (path / "twiggy").mkdir()
+            path = path / "twiggy"
         (path / "identity.py").touch()
     pointer = tmp_path / "active"
     pointer.write_text("stable")

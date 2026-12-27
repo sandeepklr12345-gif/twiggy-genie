@@ -5,10 +5,10 @@ Extract the supplied Twiggy Genie v1 archive locally. Set DATABASE_URL to a fres
 ```powershell
 $env:TWIGGY_DATA = Join-Path $HOME 'Downloads/twiggy_genie_v1'
 $env:DATABASE_URL = 'sqlite:///./twiggy-v1.db'
-python seed_v1.py "$env:TWIGGY_DATA" --check-only
-python seed_v1.py "$env:TWIGGY_DATA"
+python -m scripts.seed_v1 "$env:TWIGGY_DATA" --check-only
+python -m scripts.seed_v1 "$env:TWIGGY_DATA"
 python -m pytest -q
-python -m uvicorn identity:create_app --factory --no-proxy-headers --no-access-log
+python -m uvicorn twiggy.identity:create_app --factory --no-proxy-headers --no-access-log
 ```
 
 Seed once. A duplicate insert fails and rolls back without replacing existing records. For PostgreSQL use a postgresql+psycopg URL. To run the v1 tests against PostgreSQL, point EMPTY_V1_DATABASE_URL at another fresh disposable database and run `python -m pytest tests/test_v1.py -q`. Without TWIGGY_DATA the catalogue and adversarial tests skip.
@@ -21,7 +21,7 @@ Seed once. A duplicate insert fails and rolls back without replacing existing re
 
 ## Local API walkthrough
 
-For a fresh local demo database, set DATABASE_URL as in the [setup guide](../SECURITY_SETUP.md) and run `python -c "from tests.test_commerce import sample; from sqlalchemy import create_engine; import os; sample.seed(create_engine(os.environ['DATABASE_URL']))"` once. Start the server and obtain the evaluator bearer as documented. Send JSON POST requests with that bearer under /api/.
+For a fresh local demo database, set DATABASE_URL as in the [setup guide](../SECURITY_SETUP.md) and run `python -c "from tests.fixtures import sample; from sqlalchemy import create_engine; import os; sample.seed(create_engine(os.environ['DATABASE_URL']))"` once. Start the server and obtain the evaluator bearer as documented. Send JSON POST requests with that bearer under /api/.
 
 | Route | Example request |
 | --- | --- |

@@ -11,7 +11,7 @@
 | [04 · Genie conversations](04-genie.md) | Interpreter, tool loop and approvals | Implemented locally |
 | [05 · Evaluations and CI](05-evaluation.md) | Scoring, failures and reproduction | Implemented locally |
 | [06 · Reliability runbook](06-reliability.md) | Backups, tracing, alerts and deployment recovery | Tested locally, host setup pending |
-| [07 · Performance plan](07-performance.md) | Baseline, queries and caching | Planned |
+| [07 · Performance plan](07-performance.md) | Baseline, queries and caching | Rust search integrated, further optimization planned |
 | [08 · Interface plan](08-interface.md) | Responsive interaction checks | Planned |
 | [09 · Optional features](09-extras.md) | Candidate features and acceptance criteria | Planned |
 | [10 · Release and walkthrough](10-release.md) | Hosting checks and interview demo | Planned |

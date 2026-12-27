@@ -19,14 +19,14 @@ flowchart TD
     Seed --> DB
 ```
 
-The [application factory](identity.py) installs request logging and tracing around authentication, rate limiting and endpoint authorization. Both HTTP paths resolve their own principal. Genie forwards the caller's bearer to the official MCP client through an in-process HTTP transport. It never builds a destination from the incoming Host header. External clients use /mcp over the network. Both transports reach [the same typed adapter](mcp_tools.py).
+The [application factory](twiggy/identity.py) installs request logging and tracing around authentication, rate limiting and endpoint authorization. Both HTTP paths resolve their own principal. Genie forwards the caller's bearer to the official MCP client through an in-process HTTP transport. It never builds a destination from the incoming Host header. External clients use /mcp over the network. Both transports reach [the same typed adapter](twiggy/mcp_tools.py).
 
 ## How Genie decides
 
-1. [Genie](genie.py) handles direct commands such as tracking, declining or approving before it considers model inference. “Make it two” needs a selected dish. “Something nice” gets a single clarifying question.
-2. [Preference extraction](intent.py) parses a structured model response when configured and applies deterministic rules. Unsupported response fields trigger fallback. Venue names are separated from food terms. Jain and vegetarian remain dietary constraints.
+1. [Genie](twiggy/agent/genie.py) handles direct commands such as tracking, declining or approving before it considers model inference. “Make it two” needs a selected dish. “Something nice” gets a single clarifying question.
+2. [Preference extraction](twiggy/agent/intent.py) parses a structured model response when configured and applies deterministic rules. Unsupported response fields trigger fallback. Venue names are separated from food terms. Jain and vegetarian remain dietary constraints.
 3. The agent checks the existing cart, searches for eligible dishes and filters additional conversation constraints. It ranks candidates by ETA, price and ID. An atomic replacement retains the original item if validation fails.
-4. The chat API emits parser, tool, cart and reply events as newline-delimited JSON. [The page](static/genie.html) uses text nodes for messages. Confirmation credentials stay on the server for Genie. External MCP clients receive their own preview ID.
+4. The chat API emits parser, tool, cart and reply events as newline-delimited JSON. [The page](twiggy/web/genie.html) uses text nodes for messages. Confirmation credentials stay on the server for Genie. External MCP clients receive their own preview ID.
 
 ## Why confirmation lives in code
 
@@ -47,11 +47,13 @@ flowchart TD
     Verify -->|Invalid| Retry
 ```
 
-[Checkout](commerce.py) stores a pending quote on the owner's cart. A new preview replaces it. A cart edit clears it. Placement takes a write lock through an update of the owner row, checks the pending ID and expiry, then recomputes the quote from the database. The full summary includes the destination, food lines, prices, ETA and total. The profile budget remains a hard ceiling even after approval.
+[Checkout](twiggy/commerce.py) stores a pending quote on the owner's cart. A new preview replaces it. A cart edit clears it. Placement takes a write lock through an update of the owner row, checks the pending ID and expiry, then recomputes the quote from the database. The full summary includes the destination, food lines, prices, ETA and total. The profile budget remains a hard ceiling even after approval.
 
 Above ₹2,000 the first approval rotates the ID and returns a challenge. The caller must explicitly pass the replacement ID and confirm_high_value. Order insertion and clearing the pending cart share one transaction. Concurrent attempts serialize and the later one finds no usable preview. This prevents duplicate placement for one preview. It does not tell a caller who lost a response whether the first attempt succeeded.
 
 The application can verify possession of a current confirmation. An external assistant is responsible for collecting human consent. Genie gates placement on its own explicit affirmative turn. No model instruction can bypass the commerce checks.
+
+The [Rust search core](rust/commerce-core/src/lib.rs) filters catalogue rows supplied by Python. The commerce layer rechecks eligibility before checkout. Build the native module from the root using the dependency installation command in the README.
 
 ## Data and lifetime
 

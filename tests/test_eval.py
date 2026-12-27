@@ -6,11 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from catalog import Point
-from evaluate import score
-from identity import create_app
-from seed_v1 import load
-from tests.test_commerce import sample
+from twiggy.catalog import Point
+from scripts.evaluate import score
+from twiggy.identity import create_app
+from scripts.seed_v1 import load
+from tests.fixtures import sample
 
 case = dict(text="vegetarian meal", profile=dict(diet="veg", allergens=["peanut"],
             city="Bengaluru"), expect={"max_total": 100})

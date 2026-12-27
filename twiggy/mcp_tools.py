@@ -10,9 +10,9 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
-from observability import span, failures
-from catalog import Dish, Model, Point
-from commerce import Approval, Edit, Search, Tracking
+from twiggy.observability import span, failures
+from twiggy.catalog import Dish, Model, Point
+from twiggy.commerce import Approval, Edit, Search, Tracking
 
 
 class Empty(Model):

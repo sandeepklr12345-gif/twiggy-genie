@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from identity import COOKIE, create_app
+from twiggy.identity import COOKIE, create_app
 
 profile = dict(city="Bengaluru", budget=500, allergens=["peanut"], diet="veg")
 
@@ -67,7 +67,7 @@ def test_default_deny(client):
 
 
 def test_limits(client, monkeypatch):
-    monkeypatch.setattr('identity.minute_now', lambda: 1)
+    monkeypatch.setattr('twiggy.identity.minute_now', lambda: 1)
     for _ in range(10):
         assert client.post("/api/login", json={}).status_code == 422
     assert client.post("/api/signup", json={}).status_code == 429

@@ -15,7 +15,7 @@ def directory(root, label):
         raise ValueError("Invalid release name")
     parent = (root / "releases").resolve()
     path = (parent / label).resolve(strict=True)
-    if path.parent != parent or not (path / "identity.py").is_file():
+    if path.parent != parent or not any((path / name).is_file() for name in ("twiggy/identity.py", "identity.py")):
         raise ValueError("Missing or invalid application release")
     return path
 
@@ -72,7 +72,9 @@ if __name__ == "__main__":
     else:
         os.chdir(directory(ROOT, (ROOT / "active").read_text().strip()))
         python = str(Path.cwd() / ".venv/bin/python")
-        command = ["recovery.py"] if args.action == "backup" else [
-            "-m", "uvicorn", "identity:create_app", "--factory", "--no-access-log",
+        packaged = Path("twiggy/identity.py").is_file()
+        backup = ["-m", "scripts.recovery"] if packaged else ["recovery.py"]
+        command = backup if args.action == "backup" else [
+            "-m", "uvicorn", "twiggy.identity:create_app" if packaged else "identity:create_app", "--factory", "--no-access-log",
             "--forwarded-allow-ips", "127.0.0.1", "--timeout-keep-alive", "5"]
         os.execv(python, [python, *command])

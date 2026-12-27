@@ -8,9 +8,25 @@ Order from a six-city food catalogue through Genie chat or an MCP client. Both u
 
 **Deployment status** — Local HTTP and database tests are complete through Phase 6. Public hosting, external Inspector verification and live alert delivery remain open. The links below point to a local server.
 
+## Repository map
+
+| Path | Responsibility |
+| --- | --- |
+| [twiggy/](twiggy/) | FastAPI factory, identity, catalogue, commerce, MCP and telemetry |
+| [twiggy/agent/](twiggy/agent/) | Preference extraction and LangGraph conversation flow |
+| [twiggy/web/](twiggy/web/) | Genie browser interface |
+| [rust/commerce-core/](rust/commerce-core/) | Native catalogue filtering through PyO3 |
+| [scripts/](scripts/) | Dataset import, evaluations and encrypted recovery |
+| [tests/](tests/) | Synthetic fixtures, protocol checks and integration tests |
+| [ops/](ops/) | Release controller, timers, monitoring and alerts |
+| [docs/](docs/) | Phase guides and walkthrough |
+| [.github/workflows/](.github/workflows/) | Continuous integration |
+
+Run all commands from the repository root. The refactor keeps the same database and HTTP routes. Use the module commands below when updating an existing checkout.
+
 ## Quick start
 
-Use Python 3.11, a stable Rust toolchain (to build the commerce extension), SQLite serialization support and the extracted assessment folder containing restaurants.json, dishes.json and intents.json. Run these PowerShell commands from the repository root. The archive and credentials are intentionally excluded from Git.
+Use Python 3.11 with SQLite serialization support, a stable Rust toolchain and the extracted assessment folder containing restaurants.json, dishes.json and intents.json. Run these PowerShell commands from the repository root. The archive and credentials are intentionally excluded from Git.
 
 ```powershell
 python -m venv .venv
@@ -18,10 +34,10 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m pip install -r requirements.txt
 $env:TWIGGY_DATA = Join-Path $HOME 'Downloads/twiggy_genie_v1'
 $env:DATABASE_URL = 'sqlite:///./twiggy-v1.db'
-& $python seed_v1.py "$env:TWIGGY_DATA" --check-only
+& $python -m scripts.seed_v1 "$env:TWIGGY_DATA" --check-only
 # Run the next line only for an empty catalogue
-& $python seed_v1.py "$env:TWIGGY_DATA"
-& $python -m uvicorn identity:create_app --factory --no-proxy-headers --no-access-log
+& $python -m scripts.seed_v1 "$env:TWIGGY_DATA"
+& $python -m uvicorn twiggy.identity:create_app --factory --no-proxy-headers --no-access-log
 ```
 
 On later starts set DATABASE_URL and run the Uvicorn command without reseeding. PostgreSQL also works with a postgresql+psycopg URL. Use one worker for conversation continuity. [Readiness](http://127.0.0.1:8000/readyz) should return HTTP 200 after seeding.
@@ -70,7 +86,7 @@ Run in the configured environment with TWIGGY_DATA set. The default evaluation u
 
 ```powershell
 & $python -m pytest -q
-& $python evaluate.py --min-passed 34
+& $python -m scripts.evaluate --min-passed 34
 ```
 
 | Local run | Task success | Detected violations | Mean calls | Mean latency | p95 latency | Provider fees |

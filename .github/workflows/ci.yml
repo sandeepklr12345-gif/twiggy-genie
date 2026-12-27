@@ -69,7 +69,7 @@ jobs:
         if: env.TWIGGY_DATA != ''
         run: |
           python -m pytest -q
-          python evaluate.py --min-passed 34
+          python -m scripts.evaluate --min-passed 34
       - name: Save results without profiles or tokens
         if: always() && hashFiles('data/eval.json') != ''
         uses: actions/upload-artifact@v4

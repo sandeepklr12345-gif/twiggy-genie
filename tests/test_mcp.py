@@ -14,10 +14,10 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import create_engine
 
-import commerce
-from identity import COOKIE, create_app
-from seed_v1 import load
-from tests.test_commerce import sample
+from twiggy import commerce
+from twiggy.identity import COOKIE, create_app
+from scripts.seed_v1 import load
+from tests.fixtures import sample
 
 POINT = {"lat": 13.04221, "lon": 77.61355}
 

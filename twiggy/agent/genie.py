@@ -16,9 +16,9 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import Field, ValidationError
 
-from catalog import Dish, Model, Point
-from intent import infer, parse
-from observability import span, failures
+from twiggy.catalog import Dish, Model, Point
+from twiggy.agent.intent import infer, parse
+from twiggy.observability import span, failures
 
 
 class Turn(Model):
@@ -222,7 +222,7 @@ def attach_chat(app, permissions, public):
 
     @app.get("/genie")
     def page():
-        return FileResponse(Path(__file__).parent / "static" / "genie.html")
+        return FileResponse(Path(__file__).resolve().parents[1] / "web" / "genie.html")
 
     @app.post("/api/genie")
     async def chat(request: Request, turn: Turn):

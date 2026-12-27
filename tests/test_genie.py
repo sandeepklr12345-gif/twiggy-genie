@@ -4,9 +4,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from identity import create_app
-from seed_v1 import load
-from tests.test_commerce import sample
+from twiggy.identity import create_app
+from scripts.seed_v1 import load
+from tests.fixtures import sample
 
 
 def test_chat(tmp_path, monkeypatch):
@@ -55,7 +55,7 @@ def test_chat(tmp_path, monkeypatch):
 
 
 def test_parser():
-    from intent import Preferences, parse
+    from twiggy.agent.intent import Preferences, parse
     result = parse("spicy vegetarian food under ₹300 in 30 minutes, no peanuts", Preferences())
     assert result.budget == 300 and result.minutes == 30
     assert result.veg and result.spicy and "peanut" in result.avoid
@@ -66,7 +66,7 @@ def test_parser():
 def test_provider_boundary(monkeypatch):
     import asyncio
     import httpx
-    from intent import infer
+    from twiggy.agent.intent import infer
 
     monkeypatch.setenv("GENIE_LLM_URL", "https://provider.invalid/chat/completions")
     content = '{"dish":"dosa","budget":300,"avoid":["peanut"]}'

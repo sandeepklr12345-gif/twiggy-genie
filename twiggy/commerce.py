@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from pydantic import Field
 from sqlalchemy import JSON, Column, ForeignKey, String, Table, select, update
 
-from catalog import Dish, Model, Point, Restaurant, dishes, restaurants, schema
+from twiggy.catalog import Dish, Model, Point, Restaurant, dishes, restaurants, schema
 
 
 class Search(Model):

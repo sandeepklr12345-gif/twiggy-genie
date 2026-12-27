@@ -97,7 +97,7 @@ class Observe:
 
 def install(app, public, engine):
     from sqlalchemy import select
-    from catalog import restaurants, dishes
+    from twiggy.catalog import restaurants, dishes
 
     public.update({("GET", "/healthz"), ("GET", "/readyz")})
 

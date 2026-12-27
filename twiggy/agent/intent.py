@@ -7,7 +7,7 @@ import re
 import httpx
 from pydantic import Field
 
-from catalog import Model
+from twiggy.catalog import Model
 
 
 class Preferences(Model):

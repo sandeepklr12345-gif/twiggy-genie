@@ -1,6 +1,6 @@
 # 01 · Identity and authorization
 
-See [security setup](../SECURITY_SETUP.md) for token commands. [identity.py](../identity.py) creates sessions and registers a deny-by-default method and path policy.
+See [security setup](../SECURITY_SETUP.md) for token commands. [twiggy/identity.py](../twiggy/identity.py) creates sessions and registers a deny-by-default method and path policy.
 
 | Caller | Permitted operations |
 | --- | --- |

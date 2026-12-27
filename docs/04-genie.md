@@ -24,4 +24,4 @@ This demo manages a single selected dish with multiple portions. Session prefere
 
 A vague request prompts one question. A quantity change requires a previous selection. A swap searches for a replacement and commits it atomically. A different delivery point invalidates the in-memory approval. A confirmation is accepted only for a pending preview and a narrow set of affirmative messages. The commerce service still checks owner, expiry, current price and eligibility.
 
-The chat operates on a single selected dish at a time. Direct commerce clients can manage multiple lines. Memories are keyed by credential digest. The demo runs one worker. See [workflow code](../genie.py) and [conversation tests](../tests/test_genie.py).
+The chat operates on a single selected dish at a time. Direct commerce clients can manage multiple lines. Memories are keyed by credential digest. The demo runs one worker. See [workflow code](../twiggy/agent/genie.py) and [conversation tests](../tests/test_genie.py).

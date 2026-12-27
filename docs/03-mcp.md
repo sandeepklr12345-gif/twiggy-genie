@@ -20,4 +20,4 @@ Run `python -m pytest tests/test_mcp.py -q`. This launches an ephemeral Uvicorn 
 
 Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. Inspector and public deployment checks remain pending.
 
-The SDK runs in stateless transport mode. User state lives in the database. The adapter allowlists eight functions and checks that each has a typed contract. The MCP server returns sanitized failures. For the protocol definitions read [mcp_tools.py](../mcp_tools.py). For the actual order transaction read [commerce.py](../commerce.py).
+The SDK runs in stateless transport mode. User state lives in the database. The adapter allowlists eight functions and checks that each has a typed contract. The MCP server returns sanitized failures. For the protocol definitions read [twiggy/mcp_tools.py](../twiggy/mcp_tools.py). For the actual order transaction read [twiggy/commerce.py](../twiggy/commerce.py).

@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from identity import create_app
-from seed_v1 import CITIES, load
+from twiggy.identity import create_app
+from scripts.seed_v1 import CITIES, load
 
 pytestmark = pytest.mark.skipif(not os.getenv("TWIGGY_DATA"), reason="Set TWIGGY_DATA to v1 folder")
 

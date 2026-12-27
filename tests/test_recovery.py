@@ -5,10 +5,10 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 
-from catalog import dishes, schema
-from identity import create_app, users
-from recovery import backup, restore
-from tests.test_commerce import sample, point
+from twiggy.catalog import dishes, schema
+from twiggy.identity import create_app, users
+from scripts.recovery import backup, restore
+from tests.fixtures import sample, point
 
 
 def drill(tmp_path, monkeypatch, source, target):

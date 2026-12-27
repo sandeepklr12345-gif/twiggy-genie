@@ -1,4 +1,4 @@
-from intent import Preferences, parse
+from twiggy.agent.intent import Preferences, parse
 
 
 def test_broad_meal_does_not_become_a_menu_title():

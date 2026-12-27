@@ -1,4 +1,4 @@
-"""Identity API. Run with uvicorn identity:create_app --factory."""
+"""Identity API. Run with uvicorn twiggy.identity:create_app --factory."""
 import os
 import secrets
 import time
@@ -202,11 +202,11 @@ def create_app():
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
         return {"revoked": True}
 
-    from commerce import install
-    from mcp_tools import attach
+    from twiggy.commerce import install
+    from twiggy.mcp_tools import attach
     attach(app, install(app, engine, users, permissions), permissions)
-    from genie import attach_chat
+    from twiggy.agent.genie import attach_chat
     attach_chat(app, permissions, public)
-    from observability import install as instrument
+    from twiggy.observability import install as instrument
     instrument(app, public, engine)
     return app

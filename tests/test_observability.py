@@ -8,9 +8,9 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import create_engine
 
-import intent
-from identity import create_app
-from tests.test_commerce import sample, point
+from twiggy.agent import intent
+from twiggy.identity import create_app
+from tests.fixtures import sample, point
 
 
 def test_monitoring(tmp_path, monkeypatch, caplog):
@@ -22,7 +22,7 @@ def test_monitoring(tmp_path, monkeypatch, caplog):
     processor = SimpleSpanProcessor(collector)
     from opentelemetry.sdk.trace import TracerProvider
     trace_provider = TracerProvider()
-    monkeypatch.setattr("observability.provider", lambda: trace_provider)
+    monkeypatch.setattr("twiggy.observability.provider", lambda: trace_provider)
     trace_provider.add_span_processor(processor)
     caplog.set_level(logging.INFO, logger="twiggy.requests")
     with TestClient(app) as api:

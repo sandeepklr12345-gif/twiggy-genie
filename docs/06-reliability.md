@@ -4,15 +4,15 @@ The repository contains a tested recovery command, API instrumentation and an op
 
 ## Backup and restore
 
-Use Python 3.11 and the [recovery command](../recovery.py). For PostgreSQL use a standard postgresql+psycopg URL, a matching major version of pg_dump and pg_restore on PATH and a dedicated database. URL host, port, user, password, sslmode and sslrootcert are supported. Use file-backed SQLite for local drills. In-memory encryption is suitable for this small catalogue.
+Use Python 3.11 and the [recovery command](../scripts/recovery.py). For PostgreSQL use a standard postgresql+psycopg URL, a matching major version of pg_dump and pg_restore on PATH and a dedicated database. URL host, port, user, password, sslmode and sslrootcert are supported. Use file-backed SQLite for local drills. In-memory encryption is suitable for this small catalogue.
 
 1. Inject DATABASE_URL, BACKUP_DIR and BACKUP_KEY from the host secret store. BACKUP_KEY must be a Fernet key. Generate it once with Fernet.generate_key() and store it separately from snapshots. A lost key cannot be recovered from the archive. Use an absolute private backup directory outside the release tree.
-2. Run `python recovery.py`. It prints the unique archive filename. A consistent database copy is encrypted before writing to a temporary file and renamed after a successful flush. Replicate encrypted snapshots off host and choose a retention period appropriate for the data. No automated deletion is enabled.
+2. Run `python -m scripts.recovery`. It prints the unique archive filename. A consistent database copy is encrypted before writing to a temporary file and renamed after a successful flush. Replicate encrypted snapshots off host and choose a retention period appropriate for the data. No automated deletion is enabled.
 3. To schedule daily at 02:15 UTC on the reference Linux host, install the two [backup units](../ops/), place the three variables in a protected /etc/twiggy/backup.env and enable the timer after a successful manual backup. The service uses the active release described below.
 4. For restoration supply the original BACKUP_KEY and set RESTORE_DATABASE_URL to a **different, empty** PostgreSQL database or a new SQLite path. Keep the service offline against the restored copy. Run the command below using the actual archive path.
 
 ```sh
-python recovery.py --restore "$ARCHIVE_PATH"
+python -m scripts.recovery --restore "$ARCHIVE_PATH"
 ```
 
 Verify restaurant and dish counts, user ownership, totals and order status before switching traffic. Revoke restored sessions and pending approvals before public use. The restore refuses an existing SQLite file or public tables in PostgreSQL. It never drops the source. PostgreSQL restores in one transaction without ownership or ACLs. Reapply least-privilege grants separately.

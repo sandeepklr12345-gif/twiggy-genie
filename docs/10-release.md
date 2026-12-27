@@ -15,7 +15,7 @@
 | Minutes | Demonstration |
 | --- | --- |
 | 0–3 | Show the user request, streamed tools and cart preview |
-| 3–7 | Compare the authenticated MCP path with the REST path in commerce.py |
+| 3–7 | Compare the authenticated MCP path with the REST path in twiggy/commerce.py |
 | 7–11 | Edit a cart and demonstrate rejection of a stale confirmation |
 | 11–15 | Explain why a vague request gets a question and why catalogue descriptions cannot become commands |
 | 15–18 | Show the Jain cuisine failure, corrected parser and 40-case score |

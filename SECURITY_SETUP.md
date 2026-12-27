@@ -6,7 +6,7 @@ For a local smoke test on PowerShell run
 
 ```powershell
 $env:DATABASE_URL = 'sqlite:///./dev.db'
-python -m uvicorn identity:create_app --factory --no-proxy-headers
+python -m uvicorn twiggy.identity:create_app --factory --no-proxy-headers
 ```
 
 For PostgreSQL inject DATABASE_URL using the postgresql+psycopg driver and secret storage. Schema creation on startup is for initial development. Use migrations and a least-privilege runtime account before deployment.
