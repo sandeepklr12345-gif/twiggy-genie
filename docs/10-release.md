@@ -16,9 +16,15 @@ To repeat the follow-up, use the original profile, request and city-centre desti
 
 These follow-ups receive no credit in the original replay. The unchanged scorer recorded 34/40 successes, zero detected violations, 2.975 calls per case, mean 366.72 ms, p95 669.74 ms and $0 provider fees in one local run. The backend passed 51 tests. Chrome passed four viewport checks including the 360px alternative selection flow. See the [separate safeguard probes](../tests/test_eval.py) for the high-value and injected-venue scenarios.
 
-## 10B–D · Deployment and verification pending
+## 10B · Hosting and regression review
 
-Confirm the hosting tier and deployment target before installing provider-specific jobs.
+[Genie](https://twiggy-genie-j19y.onrender.com/) runs on a free Render Docker service with a dedicated Neon PostgreSQL database in Singapore. Use [readiness](https://twiggy-genie-j19y.onrender.com/readyz) after a cold start. The existing service deploys manually from main. The [blueprint](../render.yaml) is an alternative for a new installation and uses CI-gated deployments.
+
+Configure DATABASE_URL with a direct Neon endpoint and TWIGGY_V1_URL with the supplied assessment ZIP in the host environment. [Startup](../ops/serve.py) checks the three JSON digests on first import, serializes concurrent seeds, and stops if an existing catalogue has unexpected IDs. Subsequent starts reuse the existing database. The live count check found 120 restaurants and 3,000 dishes across six cities.
+
+The review of 6167d63 caught an error hidden by the aggregate score. Partial matching accepted four substitutions for egg fried rice and a wrong item or quantity in case 15. Requiring all meaningful dish terms restored refusals in 12, 19, 26 and 33 and a no-match in 15. The scoring function stayed unchanged. The revised rules run recorded 34/40, zero detected violations, 2.975 mean calls, 883.79 ms mean, 1,543.72 ms p95 and $0 provider cost. The 64 local tests include eight additional synthetic conversation paths. Those paths do not count toward the 40 supplied cases.
+
+The [smoke script](../scripts/smoke_live.py) creates two simulated accounts and places and cancels one simulated order. It checks the cart against the preview before placement. Use it only against a simulation.
 
 ## Before locking links
 

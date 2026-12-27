@@ -63,7 +63,7 @@ The [Rust search core](rust/commerce-core/src/lib.rs) filters catalogue rows sup
 | restaurants and dishes | Validated source IDs and normalized data with restaurant foreign keys | Descriptions and expected outcomes never enter ordering storage |
 | carts | One row per owner with quantities and optional preview | Edits replace absolute quantities and invalidate consent |
 | orders | Owner-scoped snapshot, placement time and cancellation flag | Status is derived from elapsed time when queried |
-| Chat memory | Credential digest, one worker, 30-minute idle cleanup | Restart loses conversational context. Database carts remain |
+| chat_states | Per-credential state in PostgreSQL or SQLite, 30-minute idle limit | Restarts preserve context. The active-turn lock is per process, so deploy one worker |
 | Rate limits and metrics | Per process | Additional replicas would need a shared policy and measurement plan |
 
 The simulator computes travel from coordinates at 20 km/h and uses the longest preparation time. Snapshot mode trusts the supplied open flag. Optional live hours additionally enforce IST schedules, including overnight windows. Ingredient labels cannot establish cross-contact safety. The demo has no physical delivery or payment processor.

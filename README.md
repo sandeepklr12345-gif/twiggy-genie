@@ -6,7 +6,9 @@ Order from a six-city food catalogue through Genie chat or an MCP client. Both u
 
 [Architecture](ARCHITECTURE.md) · [Phase guide](docs/README.md) · [Evaluation results](EVALUATION.md) · [Operations](docs/06-reliability.md)
 
-**Deployment status** — Public Render deployment is live at `https://twiggy-genie-j19y.onrender.com/` (Genie UI + `/mcp` + `/healthz` + `/readyz`). Local HTTP, MCP, and database tests pass. Set `GENIE_LLM_URL` for hosted LLM extraction and `MCP_ALLOWED_ORIGIN` for browser-based MCP Inspectors.
+**Live demo** · [Open Genie](https://twiggy-genie-j19y.onrender.com/) · [Check readiness](https://twiggy-genie-j19y.onrender.com/readyz)
+
+For the hosted demo use `https://twiggy-genie-j19y.onrender.com` as the base in the token example below. Connect a Streamable HTTP client to `https://twiggy-genie-j19y.onrender.com/mcp` with that bearer. The free host can take a minute to wake up. Genie uses rules by default. Optional deployments can configure `GENIE_LLM_URL` for model extraction and `MCP_ALLOWED_ORIGIN` for a trusted browser Inspector origin.
 
 ## Repository map
 
@@ -113,4 +115,4 @@ The Phase 6 local suite passed 35 tests with the original files and a separate P
 | Trace a slow request or restore a snapshot | [Reliability runbook](docs/06-reliability.md) |
 | Check hosting and walkthrough readiness | [Release checklist](docs/10-release.md) |
 
-Current limits include one selected dish in chat, in-process conversational memory, simulated delivery and reliance on supplied allergen labels. Production scheduling and alert forwarding require host configuration.
+Chat supports several dishes from one restaurant. Use “add” for another item and the quantity buttons for individual lines. Conversation state persists for the same credential across restarts, with a 30-minute idle limit. Delivery is simulated and dietary checks rely on supplied labels. Production scheduling and alert forwarding require host configuration.
