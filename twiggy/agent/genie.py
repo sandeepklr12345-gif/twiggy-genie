@@ -33,6 +33,8 @@ class State(TypedDict, total=False):
     quantity: int
     swap: bool
     repeat_id: str
+    suggest: bool
+    choice: dict
 
 
 @asynccontextmanager
@@ -72,12 +74,24 @@ def workflow(session, memory, profile, destination, history):
 
     async def decide(state):
         text = normalize(state["text"])
+        offers = memory.pop("offers", [])
+        can_browse = memory.pop("can_browse", False)
         if text in {"yes", "confirm", "haan", "yes please"}:
             if memory.get("pending") and memory.get("destination") == destination:
                 return {"next_node": "checkout"}
             memory.pop("pending", None)
             return finish("There is no current approval. Would you like to preview the cart?")
         memory.pop("pending", None)
+        choice = re.fullmatch(r"choose (\d+)", text)
+        if text == "show alternatives" or choice:
+            if choice:
+                index = int(choice[1]) - 1
+                if not 0 <= index < len(offers):
+                    return finish("That list is no longer current. What would you like to find?")
+            elif not can_browse:
+                return finish("What dish would you like an alternative to?")
+            return {"next_node": "select", "quantity": memory["prefs"].get("quantity", 1),
+                    "swap": False, "suggest": not choice, "choice": offers[index] if choice else {}}
         if text in {"no", "stop", "no thanks", "nahi", "nahin"}:
             return finish("Nothing ordered. Your cart is unchanged.")
         if text in {"my usual", "order my usual", "same as last time", "wahi dobara"}:
@@ -139,6 +153,12 @@ def workflow(session, memory, profile, destination, history):
 
     async def select(state):
         prefs = dict(memory.get("prefs", {}))
+        choice = state.get("choice")
+        browsing = state.get("suggest", False)
+        if browsing or choice:
+            # Only relax the named target after explicit opt-in. Preserve all limits.
+            for field in ("dish", "venue", "cuisine"):
+                prefs.pop(field, None)
         if state.get("repeat_id"):
             prefs.pop("dish", None)
             prefs.setdefault("avoid", [])
@@ -174,10 +194,12 @@ def workflow(session, memory, profile, destination, history):
                    "allergens": profile["allergens"] + prefs["avoid"]}
         matches = []
         for restaurant in venues:
-            if prefs.get("venue", "").casefold() not in restaurant["name"].casefold():
+            if prefs.get("venue") and prefs["venue"].strip().casefold() != restaurant["name"].casefold():
                 continue
             for row in restaurant["menu"]:
                 food = Dish(**{k: v for k, v in row.items() if k != "eta"})
+                if choice and (food.id, food.price, food.name, food.restaurant) != choice["identity"]:
+                    continue
                 if state.get("repeat_id") and food.id != state["repeat_id"]:
                     continue
                 if not food.allowed(allowed) or food.price * qty > budget:
@@ -195,10 +217,30 @@ def workflow(session, memory, profile, destination, history):
         if not matches:
             if state.get("repeat_id"):
                 return finish("Your last dish is unavailable within your limits. What else should I try?")
-            for field in ("dish", "venue", "cuisine"):
-                prefs.pop(field, None)
-            return finish("No eligible match within your constraints. Which alternative should I try?")
-        item, venue = min(matches, key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
+            if choice:
+                return finish("That option changed or is unavailable. What should I look for instead?")
+            target = " at ".join(str(prefs[k]) for k in ("dish", "venue") if prefs.get(k))
+            target = target or prefs.get("cuisine") or "your request"
+            reason = (f"No eligible match for {target} in {profile['city']} "
+                      f"within ₹{budget} for {qty} portion{'s' if qty != 1 else ''}.")
+            if not browsing and any(prefs.get(k) for k in ("dish", "venue", "cuisine")):
+                memory["can_browse"] = True
+                emit("alternatives", 0)
+                return finish(reason + " Search other dishes and restaurants with the same limits? "
+                              "Say “show alternatives”.")
+            return finish(reason + " What would you like to change?")
+        matches.sort(key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
+        if browsing:
+            options, lines = [], []
+            for item, venue in matches[:3]:
+                options.append({"identity": (item["id"], item["price"], item["name"], item["restaurant"])})
+                lines.append(f"{len(options)}. {qty} × {item['name']} at {venue} · {item['diet']} · "
+                             f"₹{qty * item['price']} · {item['eta']} min")
+            memory["offers"] = options
+            emit("alternatives", len(options))
+            edit = "replace the cart item" if cart["items"] else "add to your cart"
+            return finish("\n".join(lines) + f"\nWhich option should I use to {edit}? Say “choose 1” for the first.")
+        item, venue = matches[0]
         args = dict(dish=item["id"], quantity=qty)
         if cart["items"]:
             args["replace_dish"] = current["id"]

@@ -61,7 +61,14 @@ async function check(browser, bridge, width, height) {
   await at('#mic').click();
   assert.match(await at('#audio').textContent(), /unavailable/);
   await at('#speaker').click();
-  await ask('rice 500 ke andar bina moongfali');
+  if (width === 360) {
+    await ask('dosa 500 ke andar bina moongfali');
+    await click('[data-ask="show alternatives"]');
+    assert.equal(await at('#amount').textContent(), '₹0');
+    await click('[data-ask="choose 1"]');
+  } else {
+    await ask('rice 500 ke andar bina moongfali');
+  }
   assert.match(await page.evaluate(() => window.spoken), /Reply yes/);
   await page.evaluate(() => {window.allowVoice = true;});
   await at('#mic').click();

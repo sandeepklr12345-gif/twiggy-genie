@@ -166,7 +166,7 @@ async function send(text, qty) {
     const item = {...cart.items[0], quantity:qty};
     draw({items:[item],total:item.price * qty}, true);
   }
-  let approval, reply, received = false, changed = false;
+  let approval, alternatives, reply, received = false, changed = false;
   const previous = cart.total;
   try {
     if (!token) await start(settings);
@@ -194,6 +194,7 @@ async function send(text, qty) {
         draw(cart);
       }
       if (event === 'approval') approval = data;
+      if (event === 'alternatives') alternatives = data;
       if (event === 'placed') {
         recent = true;
         watch(data);
@@ -212,6 +213,10 @@ async function send(text, qty) {
     if (!reply) throw Error();
     if (received) uncertain = false;
     if (approval) approve(approval);
+    else if (alternatives === 0) $('#actions').append(action('Show alternatives', 'show alternatives'));
+    else if (alternatives) {
+      for (let i = 1; i <= alternatives; i++) $('#actions').append(action('Choose ' + i, 'choose ' + i));
+    }
     else if (recent && !cart.items.length) $('#actions').append(action('Track order', 'track order'));
     else if (cart.items.length) $('#actions').append(action('Review cart', 'preview'));
   } catch {
