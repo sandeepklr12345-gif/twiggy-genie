@@ -2,6 +2,7 @@
 import secrets
 import time
 
+import _commerce_rs
 from fastapi import HTTPException, Request
 from pydantic import Field
 from sqlalchemy import JSON, Column, ForeignKey, String, Table, select, update
@@ -61,25 +62,8 @@ def menu_rows(db, profile, query, now):
     stmt = select(restaurants.c.data, dishes.c.data).join(dishes)
     if query.restaurant:
         stmt = stmt.where(restaurants.c.id == query.restaurant)
-    groups = {}
-    for raw, item in db.execute(stmt.order_by(restaurants.c.id, dishes.c.id)):
-        r, d = Restaurant(**raw), Dish(**item)
-        if r.city.casefold() != profile["city"].strip().casefold() or not r.available(now):
-            continue
-        if query.cuisine and query.cuisine.casefold() not in map(str.casefold, r.cuisines):
-            continue
-        if r.rating < query.min_rating or not d.allowed(profile) or d.spice < query.min_spice:
-            continue
-        if query.veg and d.diet != "veg":
-            continue
-        eta = d.prep + r.travel(query.destination)
-        if d.price > min(query.max_price or profile["budget"], profile["budget"]):
-            continue
-        if query.max_eta and eta > query.max_eta:
-            continue
-        group = groups.setdefault(r.id, dict(id=r.id, name=r.name, rating=r.rating, menu=[]))
-        group["menu"].append(dict(**item, eta=eta))
-    return list(groups.values())
+    records = list(db.execute(stmt.order_by(restaurants.c.id, dishes.c.id)))
+    return _commerce_rs.filter_menu(records, profile, query.model_dump(), now)
 
 
 def quote(db, user, items, now, destination=None):

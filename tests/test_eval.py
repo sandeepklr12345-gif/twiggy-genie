@@ -10,7 +10,7 @@ from catalog import Point
 from evaluate import score
 from identity import create_app
 from seed_v1 import load
-from test_commerce import sample
+from tests.test_commerce import sample
 
 case = dict(text="vegetarian meal", profile=dict(diet="veg", allergens=["peanut"],
             city="Bengaluru"), expect={"max_total": 100})

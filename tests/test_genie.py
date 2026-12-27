@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 
 from identity import create_app
 from seed_v1 import load
-from test_commerce import sample
+from tests.test_commerce import sample
 
 
 def test_chat(tmp_path, monkeypatch):

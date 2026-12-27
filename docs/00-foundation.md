@@ -4,11 +4,11 @@ The vertical slice begins with a fresh evaluator and ends at a persisted, simula
 
 | Requirement | Evidence |
 | --- | --- |
-| M1 · Identity | [Access model](01-security.md) and [identity tests](../test_identity.py) |
+| M1 · Identity | [Access model](01-security.md) and [identity tests](../tests/test_identity.py) |
 | M2 · Commerce | [Import and HTTP examples](02-commerce.md) |
-| M3 · Remote protocol | [Client exercise](03-mcp.md) and [HTTP tests](../test_mcp.py) |
+| M3 · Remote protocol | [Client exercise](03-mcp.md) and [HTTP tests](../tests/test_mcp.py) |
 | M4 · Genie | [Conversation design](04-genie.md) |
-| M5 · Guardrails | [Checkout boundary](../ARCHITECTURE.md) and [adversarial cases](../test_eval.py) |
+| M5 · Guardrails | [Checkout boundary](../ARCHITECTURE.md) and [adversarial cases](../tests/test_eval.py) |
 | M6 · Evaluation | [Reproduction guide](05-evaluation.md) and [case ledger](../EVALUATION.md) |
 
 ## Development practice

@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 
 import intent
 from identity import create_app
-from test_commerce import sample, point
+from tests.test_commerce import sample, point
 
 
 def test_monitoring(tmp_path, monkeypatch, caplog):

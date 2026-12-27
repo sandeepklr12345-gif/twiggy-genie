@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.exc import IntegrityError
 
 from catalog import Catalog, dishes, restaurants
-from test_commerce import sample
+from tests.test_commerce import sample
 
 
 def test_hours():

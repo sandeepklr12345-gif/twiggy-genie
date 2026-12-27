@@ -11,7 +11,7 @@ python -m pytest -q
 python -m uvicorn identity:create_app --factory --no-proxy-headers --no-access-log
 ```
 
-Seed once. A duplicate insert fails and rolls back without replacing existing records. For PostgreSQL use a postgresql+psycopg URL. To run the v1 tests against PostgreSQL, point EMPTY_V1_DATABASE_URL at another fresh disposable database and run `python -m pytest test_v1.py -q`. Without TWIGGY_DATA the catalogue and adversarial tests skip.
+Seed once. A duplicate insert fails and rolls back without replacing existing records. For PostgreSQL use a postgresql+psycopg URL. To run the v1 tests against PostgreSQL, point EMPTY_V1_DATABASE_URL at another fresh disposable database and run `python -m pytest tests/test_v1.py -q`. Without TWIGGY_DATA the catalogue and adversarial tests skip.
 
 - The importer preserves R001–R120 and D0001–D3000, verifies 20 restaurants per city and 25 dishes per restaurant, and checks the 40 intent IDs. Expected answers never enter the commerce database.
 - Nine restaurants are closed in the snapshot. By default is_open controls availability. Seed with --live-hours to additionally enforce daily IST intervals, including hours that cross midnight. A false is_open always blocks ordering.
@@ -21,7 +21,7 @@ Seed once. A duplicate insert fails and rolls back without replacing existing re
 
 ## Local API walkthrough
 
-For a fresh local demo database, set DATABASE_URL as in the [setup guide](../SECURITY_SETUP.md) and run `python -c "from test_commerce import sample; from sqlalchemy import create_engine; import os; sample.seed(create_engine(os.environ['DATABASE_URL']))"` once. Start the server and obtain the evaluator bearer as documented. Send JSON POST requests with that bearer under /api/.
+For a fresh local demo database, set DATABASE_URL as in the [setup guide](../SECURITY_SETUP.md) and run `python -c "from tests.test_commerce import sample; from sqlalchemy import create_engine; import os; sample.seed(create_engine(os.environ['DATABASE_URL']))"` once. Start the server and obtain the evaluator bearer as documented. Send JSON POST requests with that bearer under /api/.
 
 | Route | Example request |
 | --- | --- |
@@ -37,4 +37,4 @@ A new preview replaces the old one. Any edit invalidates it. Approval expires af
 
 A cart holds items from one restaurant. To replace a line atomically, pass replace_dish together with the new dish and its absolute quantity. Validation happens before commit. The order simulator moves from PLACED to ACCEPTED after ten seconds and PREPARING after twenty. It switches to OUT_FOR_DELIVERY thirty seconds before the simulated prep period ends, then DELIVERED at ETA. The clock is read on demand.
 
-[Commerce tests](../test_commerce.py) cover same-preview races. [Dataset tests](../test_v1.py) exercise all six cities.
+[Commerce tests](../tests/test_commerce.py) cover same-preview races. [Dataset tests](../tests/test_v1.py) exercise all six cities.

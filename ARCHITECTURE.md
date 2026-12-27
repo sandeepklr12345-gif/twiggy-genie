@@ -26,7 +26,7 @@ The [application factory](identity.py) installs request logging and tracing arou
 1. [Genie](genie.py) handles direct commands such as tracking, declining or approving before it considers model inference. “Make it two” needs a selected dish. “Something nice” gets a single clarifying question.
 2. [Preference extraction](intent.py) parses a structured model response when configured and applies deterministic rules. Unsupported response fields trigger fallback. Venue names are separated from food terms. Jain and vegetarian remain dietary constraints.
 3. The agent checks the existing cart, searches for eligible dishes and filters additional conversation constraints. It ranks candidates by ETA, price and ID. An atomic replacement retains the original item if validation fails.
-4. The chat API emits parser, tool, cart and reply events as newline-delimited JSON. [The page](genie.html) uses text nodes for messages. Confirmation credentials stay on the server for Genie. External MCP clients receive their own preview ID.
+4. The chat API emits parser, tool, cart and reply events as newline-delimited JSON. [The page](static/genie.html) uses text nodes for messages. Confirmation credentials stay on the server for Genie. External MCP clients receive their own preview ID.
 
 ## Why confirmation lives in code
 
@@ -72,9 +72,9 @@ Request IDs correlate logs across nested calls. OpenTelemetry spans cover chat, 
 
 | Decision | Reproduce |
 | --- | --- |
-| Reject stale or concurrent placement | [Transaction tests](test_commerce.py) |
-| Require an independent second approval | [Authenticated wire test](test_mcp.py) |
-| Keep user input out of request logs | [Telemetry tests](test_observability.py) |
-| Recover persisted state | [Restore drills](test_recovery.py) |
+| Reject stale or concurrent placement | [Transaction tests](tests/test_commerce.py) |
+| Require an independent second approval | [Authenticated wire test](tests/test_mcp.py) |
+| Keep user input out of request logs | [Telemetry tests](tests/test_observability.py) |
+| Recover persisted state | [Restore drills](tests/test_recovery.py) |
 | Diagnose an agent failure | [Evaluation report](EVALUATION.md) |
 | Verify public behavior | [Release checklist](docs/10-release.md) |

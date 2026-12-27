@@ -24,7 +24,7 @@ systemctl enable --now twiggy-backup.timer
 systemctl list-timers twiggy-backup.timer
 ```
 
-[Recovery tests](../test_recovery.py) create a synthetic ₹300 order and check it after decryption and restoration. Set DRILL_SOURCE and DRILL_TARGET only to two disposable PostgreSQL URLs to enable the second engine. Wrong-key and existing-target checks run on both engines.
+[Recovery tests](../tests/test_recovery.py) create a synthetic ₹300 order and check it after decryption and restoration. Set DRILL_SOURCE and DRILL_TARGET only to two disposable PostgreSQL URLs to enable the second engine. Wrong-key and existing-target checks run on both engines.
 
 ## Timeouts and uncertain outcomes
 
@@ -60,4 +60,4 @@ Provision immutable /srv/twiggy/releases/RELEASE_ID directories containing the a
 python3 /srv/twiggy/release.py deploy RELEASE_ID
 ```
 
-A local lock serializes deploys. The controller changes the active pointer atomically and restarts the service. It probes /readyz up to 15 times. On failure it switches back, restarts and checks the old version, then reports a failed deployment. If recovery also fails, intervene immediately. The process restarts briefly interrupt traffic. Code rollback does not reverse schema changes, so release compatible schema changes first. [Tests](../test_release.py) simulate a failed probe, recovery and successful promotion. A real systemd host drill remains outstanding.
+A local lock serializes deploys. The controller changes the active pointer atomically and restarts the service. It probes /readyz up to 15 times. On failure it switches back, restarts and checks the old version, then reports a failed deployment. If recovery also fails, intervene immediately. The process restarts briefly interrupt traffic. Code rollback does not reverse schema changes, so release compatible schema changes first. [Tests](../tests/test_release.py) simulate a failed probe, recovery and successful promotion. A real systemd host drill remains outstanding.

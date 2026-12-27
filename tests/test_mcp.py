@@ -17,7 +17,7 @@ from sqlalchemy import create_engine
 import commerce
 from identity import COOKIE, create_app
 from seed_v1 import load
-from test_commerce import sample
+from tests.test_commerce import sample
 
 POINT = {"lat": 13.04221, "lon": 77.61355}
 

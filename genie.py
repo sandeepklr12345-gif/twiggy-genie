@@ -222,7 +222,7 @@ def attach_chat(app, permissions, public):
 
     @app.get("/genie")
     def page():
-        return FileResponse(Path(__file__).with_name("genie.html"))
+        return FileResponse(Path(__file__).parent / "static" / "genie.html")
 
     @app.post("/api/genie")
     async def chat(request: Request, turn: Turn):

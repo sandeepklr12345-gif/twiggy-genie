@@ -10,7 +10,7 @@ Order from a six-city food catalogue through Genie chat or an MCP client. Both u
 
 ## Quick start
 
-Use Python 3.11 with SQLite serialization support and the extracted assessment folder containing restaurants.json, dishes.json and intents.json. Run these PowerShell commands from the repository root. The archive and credentials are intentionally excluded from Git.
+Use Python 3.11, a stable Rust toolchain (to build the commerce extension), SQLite serialization support and the extracted assessment folder containing restaurants.json, dishes.json and intents.json. Run these PowerShell commands from the repository root. The archive and credentials are intentionally excluded from Git.
 
 ```powershell
 python -m venv .venv

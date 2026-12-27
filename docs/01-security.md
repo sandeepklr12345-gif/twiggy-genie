@@ -13,4 +13,4 @@ A bearer token is an opaque random credential. Its digest, owner and deadline ar
 
 Rate limits use the peer address and a one-minute window. The trade-off is local counters per process. A public reverse proxy must preserve the client address securely. Never trust arbitrary forwarding headers. Public demo users and expired sessions need a retention policy before sustained use.
 
-Run `python -m pytest test_identity.py test_mcp.py -q` to verify isolation, malformed credentials, expiry, revocation and rate limits.
+Run `python -m pytest tests/test_identity.py tests/test_mcp.py -q` to verify isolation, malformed credentials, expiry, revocation and rate limits.

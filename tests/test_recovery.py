@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, func, select
 from catalog import dishes, schema
 from identity import create_app, users
 from recovery import backup, restore
-from test_commerce import sample, point
+from tests.test_commerce import sample, point
 
 
 def drill(tmp_path, monkeypatch, source, target):

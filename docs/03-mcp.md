@@ -16,7 +16,7 @@ For the supplied data, try get_menu with `{"restaurant":"R001","destination":{"l
 
 ### Verify the protocol
 
-Run `python -m pytest test_mcp.py -q`. This launches an ephemeral Uvicorn server on loopback and uses the official Python SDK client over TCP. It initializes two clients, discovers typed tools, calls all eight, checks REST cart consistency, exercises second approval and rejects unauthorized, stale, expired and replayed requests. With TWIGGY_DATA set it uses the original catalogue. Otherwise it uses synthetic fixtures. For PostgreSQL set EMPTY_MCP_DATABASE_URL to a fresh disposable database, separate from other test databases.
+Run `python -m pytest tests/test_mcp.py -q`. This launches an ephemeral Uvicorn server on loopback and uses the official Python SDK client over TCP. It initializes two clients, discovers typed tools, calls all eight, checks REST cart consistency, exercises second approval and rejects unauthorized, stale, expired and replayed requests. With TWIGGY_DATA set it uses the original catalogue. Otherwise it uses synthetic fixtures. For PostgreSQL set EMPTY_MCP_DATABASE_URL to a fresh disposable database, separate from other test databases.
 
 Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. Inspector and public deployment checks remain pending.
 
