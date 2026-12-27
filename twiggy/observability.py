@@ -14,6 +14,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
 from starlette.responses import JSONResponse
+from twiggy.agent.provider import timeout_seconds
 
 logger = logging.getLogger("twiggy.requests")
 if not logger.handlers:
@@ -73,7 +74,7 @@ class Observe:
             try:
                 limit = 20
                 if path == "/api/genie":
-                    limit = float(os.getenv("GENIE_LLM_TIMEOUT", "45")) + 35
+                    limit = timeout_seconds() + 35
                 elif path == "/api/genie/status":
                     limit = 65  # Twelve snapshots at five-second intervals plus transport time.
                 async with asyncio.timeout(limit):
