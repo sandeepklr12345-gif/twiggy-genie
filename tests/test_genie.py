@@ -110,7 +110,7 @@ def test_new_search_resets_stale_dish_and_quantity(tmp_path, monkeypatch):
         coffee = ask("add a filter coffee under 200")
         assert "filter coffee" in coffee and "rice" not in coffee and "1 portion" in coffee, coffee
         # Refinement keeps the active dish and updates the budget constraint.
-        assert "No eligible match for rice" in ask("order rice under 500") or "Reply yes" in ask("order rice under 500")
+        assert "Reply yes" in ask("order rice under 500")
         assert "No eligible match for rice" in ask("under 100")
 
 
@@ -140,6 +140,8 @@ def test_router_and_intent_cache(monkeypatch):
     assert (mode1, mode2) == ("model", "cache")
     assert first.dish == "cold brew" and second.dish == "cold brew"
     assert calls == 1
+    assert asyncio.run(route_and_infer("craving cold brew under 250", cache, owner="other"))[1] == "model"
+    assert calls == 2
 
 
 def test_chat_memory_persists_across_app_restart(tmp_path, monkeypatch):
@@ -188,8 +190,14 @@ def test_multi_item_cart_in_chat(tmp_path, monkeypatch):
             return response.text
 
         assert "Reply yes" in ask("order rice")
+        assert "Reply yes" in ask("under 200")
+        blocked = ask("add filter coffee")
+        assert "No eligible match" in blocked and "add_to_cart" not in blocked
+        assert "Reply yes" in ask("order rice")
         added = ask("add filter coffee")
         assert "1 × Filter Coffee, 1 × Rice · ₹230" in added, added
+        assert "Which item" in ask("make it two")
+        assert "₹230" in ask("view cart")
 
         # Exceeding combined budget via line-item edit is blocked safely.
         assert "above ₹350" in ask("set coffee to 3")
@@ -197,6 +205,10 @@ def test_multi_item_cart_in_chat(tmp_path, monkeypatch):
         # Line-item edit within budget succeeds and updates combined preview.
         edited = ask("set coffee to 2")
         assert "2 × Filter Coffee, 1 × Rice · ₹310" in edited, edited
+        assert "1 × Rice · ₹150" in ask("set filter coffee to 0")
+        assert "2 × Rice · ₹300" in ask("set d to 2")
+        assert "1 × Rice · ₹150" in ask("set rice to 1")
+        assert "₹310" in ask("add 2 filter coffee")
 
         placed = ask("yes")
         assert "placed for ₹310" in placed, placed
@@ -215,6 +227,8 @@ def test_rag_synonyms_and_fuzzy_dish_matching(tmp_path, monkeypatch):
     assert retrieve_matches("cold drink", candidates)[0][0]["id"] == "c1"
     assert retrieve_matches("paneer curry", candidates)[0][0]["id"] == "c2"
     assert retrieve_matches("masla dosa", candidates)[0][0]["id"] == "c3"
+    assert not retrieve_matches("egg fried rice", [({"name": "Veg Fried Rice"}, "Egg Cafe")])
+    assert not retrieve_matches("chicken biryani", [({"name": "Chicken Curry"}, "Biryani House")])
     assert retrieve_matches("dosa", [({"id": "d", "name": "Rice", "price": 150, "eta": 10}, "Cafe")]) == []
 
     url = f"sqlite:///{tmp_path / 'rag.db'}"

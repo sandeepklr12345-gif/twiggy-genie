@@ -74,3 +74,4 @@ def test_limits(client, monkeypatch):
     for _ in range(109):
         client.get("/api/me")
     assert client.post("/api/eval/token", json=profile).status_code == 429
+    assert client.post("/mcp", headers={"twiggy.internal_mcp": "true"}).status_code == 429

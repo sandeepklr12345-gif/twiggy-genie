@@ -36,13 +36,18 @@ class State(TypedDict, total=False):
     swap: bool
     repeat_id: str
     suggest: bool
+    adding: bool
     choice: dict
 
 
 @asynccontextmanager
 async def connection(request):
     # In-process HTTP keeps credentials on this server, independent of incoming Host.
-    transport = httpx.ASGITransport(app=request.app, client=request.client or ("unknown", 0))
+    async def internal(scope, receive, send):
+        # This flag exists only on our in-process transport, never in HTTP headers.
+        await request.app({**scope, "twiggy.internal_mcp": True}, receive, send)
+
+    transport = httpx.ASGITransport(app=internal, client=request.client or ("unknown", 0))
     auth = request.headers.get("authorization")
     headers = {"Authorization": auth} if auth else {}
     async with httpx.AsyncClient(transport=transport, headers=headers, trust_env=False, timeout=15) as client:
@@ -114,14 +119,19 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             if not cart["items"] or text in {"cart", "view cart"}:
                 return finish(f"Cart total ₹{cart['total']}.")
             return {"next_node": "preview"}
-        if line_edit := re.fullmatch(r"set ([^\s]+) to (\d+)", text):
+        if line_edit := re.fullmatch(r"set (.+) to (\d+)", text):
             dish_id, new_qty = line_edit[1], int(line_edit[2])
             if not 0 <= new_qty <= 30:
                 return finish("Quantity must be between 0 and 30.")
             cart = await tool("view_cart")
-            item = next((x for x in cart["items"] if x["id"].casefold() == dish_id), None)
-            if not item:
+            items = [x for x in cart["items"] if x["id"].casefold() == dish_id]
+            if not items:
+                items = [x for x in cart["items"] if dish_id in x["name"].casefold()]
+            if len(items) > 1:
+                return finish("Which item do you mean? Use its full dish name.")
+            if not items:
                 return finish("That item is no longer in your cart.")
+            item = items[0]
             prefs = memory.get("prefs", {})
             budget = min(profile["budget"], prefs.get("budget", profile["budget"]))
             new_total = cart["total"] + (new_qty - item["quantity"]) * item["price"]
@@ -129,6 +139,13 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                 return finish(f"That would cost ₹{new_total}, above ₹{budget}. Would you like fewer portions?")
             updated = await tool("add_to_cart", dish=item["id"], quantity=new_qty)
             memory["cart_ids"] = [x["id"] for x in updated["items"]]
+            if item["id"] == memory.get("selected", {}).get("id"):
+                if new_qty:
+                    prefs["quantity"] = new_qty
+                else:
+                    memory.pop("selected", None)
+                    for field in ("dish", "venue", "quantity", "cuisine", "spicy"):
+                        prefs.pop(field, None)
             emit("cart", updated)
             if not updated["items"]:
                 memory.pop("selected", None)
@@ -141,7 +158,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if text in {"hi", "hello", "something nice", "anything", "order food"}:
             return finish("What dish or cuisine would you like?")
         with span("genie.interpret"):
-            guess, mode = await route_and_infer(text, intent_cache)
+            guess, mode = await route_and_infer(text, intent_cache, owner=history[1])
         if mode == "fallback":
             failures.labels("provider").inc()
         emit("parser", mode)
@@ -152,7 +169,9 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
             return finish("Would you like to search for a dish, edit the cart or preview it?")
         old = memory.get("prefs", {})
-        base = {k: old[k] for k in ("veg", "jain", "avoid") if k in old} if is_new_search(
+        adding = bool(re.search(r"\b(?:add|also|plus)\b", text)) and not swap
+        retained = ("veg", "jain", "avoid", "budget", "minutes") if adding else ("veg", "jain", "avoid")
+        base = {k: old[k] for k in retained if k in old} if is_new_search(
             text, change, swap=swap) else old
         prefs = {**base, **change}
         prefs["avoid"] = sorted(set(old.get("avoid", [])) | set(change.get("avoid", [])))
@@ -173,7 +192,8 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
                 or "spicy" in prefs or prefs.get("budget")):
             return finish("What dish or cuisine would you like?")
-        return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap, "text": text}
+        return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap,
+                "text": text, "adding": adding}
 
     async def select(state):
         prefs = dict(memory.get("prefs", {}))
@@ -200,8 +220,9 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if cart["items"] and sorted(x["id"] for x in cart["items"]) != sorted(expected_ids):
             emit("cart", cart)
             return finish("Your cart changed elsewhere. Would you like to preview it?")
-        keep_cart = bool(cart["items"] and not browsing and not choice and not state["swap"]
-                         and re.search(r"\b(?:add|also|plus)\b", state["text"]))
+        keep_cart = bool(cart["items"] and state.get("adding"))
+        if len(cart["items"]) > 1 and not keep_cart:
+            return finish("Which item should I edit? Say “set [dish name] to 2” or use 0 to remove it.")
         if keep_cart:
             results = await tool("get_menu", restaurant=cart["restaurant"], destination=destination,
                                  veg=bool(prefs.get("veg") or prefs.get("jain")),
@@ -252,7 +273,9 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                     continue
                 eligible_pool.append((row, restaurant["name"]))
         dish_query = prefs.get("dish", "").casefold()
-        matches = [(row, name) for row, name in eligible_pool if dish_query in row["name"].casefold()]
+        phrase = re.compile(r"(?<!\w)" + re.escape(dish_query) + r"(?!\w)")
+        matches = [(row, name) for row, name in eligible_pool
+                   if not dish_query or phrase.search(row["name"].casefold())]
         matches.sort(key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
         if (not matches and dish_query and not state.get("repeat_id")
                 and not choice and not state["text"].startswith("make it")):
@@ -290,18 +313,15 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if keep_cart:
             updated = await tool("add_to_cart", dish=item["id"], quantity=existing.get(item["id"], 0) + qty)
         else:
-            for extra in cart["items"]:
-                if not current or extra["id"] != current["id"]:
-                    await tool("add_to_cart", dish=extra["id"], quantity=0)
             args = dict(dish=item["id"], quantity=qty)
-            if current and any(x["id"] == current["id"] for x in cart["items"]):
-                args["replace_dish"] = current["id"]
+            if cart["items"]:
+                args["replace_dish"] = cart["items"][0]["id"]
             updated = await tool("add_to_cart", **args)
         memory.update(selected=item, venue=venue, prefs=prefs,
                       cart_ids=[x["id"] for x in updated["items"]])
         emit("cart", updated)
         emit("reply", f"{venue} · {item['diet']} · spice {item['spice']}/5. "
-             f"Fastest eligible match within ₹{budget}.")
+             f"Cart total ₹{updated['total']} within ₹{budget}.")
         return {"next_node": "preview"}
 
     def prompt(pending):
@@ -356,11 +376,17 @@ def attach_chat(app, permissions, public):
     public.add(("GET", "/"))
     permissions["POST", "/api/genie"] = {"customer", "evaluator"}
 
+    last_cleanup = 0
+
     def load_memory(session_key):
+        nonlocal last_cleanup
         cutoff = int(time.time()) - 1800
         with app.state.db_engine.begin() as db:
-            db.execute(delete(chat_states).where(chat_states.c.updated < cutoff))
-            row = db.scalar(select(chat_states.c.data).where(chat_states.c.session_key == session_key))
+            if time.monotonic() - last_cleanup >= 60:
+                db.execute(delete(chat_states).where(chat_states.c.updated < cutoff))
+                last_cleanup = time.monotonic()
+            row = db.scalar(select(chat_states.c.data).where(
+                chat_states.c.session_key == session_key, chat_states.c.updated >= cutoff))
             return dict(row) if isinstance(row, dict) else {}
 
     def save_memory(session_key, state):
@@ -383,8 +409,9 @@ def attach_chat(app, permissions, public):
                 yield {"event": "reply", "data": "Please finish the previous turn first."}
                 return
             busy.add(key)
-            memory = await asyncio.to_thread(load_memory, key)
+            memory = None
             try:
+                memory = await asyncio.to_thread(load_memory, key)
                 async with connection(request) as session:
                     agent = workflow(session, memory, request.state.user.profile,
                                      turn.destination.model_dump(), (app.state.db_engine, request.state.user.id),
@@ -399,11 +426,15 @@ def attach_chat(app, permissions, public):
                         yield {"event": "reply", "data": str(exc)}
             except Exception:
                 failures.labels("chat").inc()
-                memory.pop("pending", None)
+                if memory is not None:
+                    memory.pop("pending", None)
                 yield {"event": "reply", "data": "Connection interrupted. Check order status before retrying."}
             finally:
-                await asyncio.to_thread(save_memory, key, memory)
-                busy.discard(key)
+                try:
+                    if memory is not None:
+                        await asyncio.to_thread(save_memory, key, memory)
+                finally:
+                    busy.discard(key)
 
         async def stream():
             async for event in events():

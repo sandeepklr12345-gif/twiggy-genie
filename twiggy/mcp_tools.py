@@ -133,7 +133,8 @@ def attach(app, handlers, permissions):
         if str(uri) != "twiggy://me/profile":
             raise ValueError("Unknown resource")
         user = server.request_context.request.state.user
-        payload = dict(id=user.id, role=user.role, profile=user.profile)
+        payload = dict(id=user.id, profile={key: user.profile[key]
+                                           for key in ("diet", "allergens", "city", "budget")})
         return [ReadResourceContents(content=json.dumps(payload), mime_type="application/json")]
 
     @server.call_tool(validate_input=False)

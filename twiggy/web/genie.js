@@ -46,7 +46,7 @@ function draw(data, optimistic = false) {
     const single = data.items.length === 1;
     for (const delta of [-1, 1]) {
       const qty = item.quantity + delta;
-      const ask = single ? 'make it ' + qty : 'set ' + item.id + ' to ' + qty;
+      const ask = 'set ' + item.id + ' to ' + qty;
       const button = action(delta < 0 ? '−' : '+', ask);
       button.setAttribute('aria-label', (delta < 0 ? 'Decrease ' : 'Increase ') +
         (single ? 'quantity' : item.name));

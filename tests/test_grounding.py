@@ -17,3 +17,9 @@ def test_named_items_survive_grounding():
 def test_restaurant_name_is_not_a_dish():
     result = parse("Order from Dosa Junction 7, whatever they recommend", Preferences(dish="Dosa"))
     assert result.dish is None and result.venue == "dosa junction 7"
+
+
+def test_unrelated_number_cannot_authorize_a_model_quantity_or_budget():
+    result = parse("order rice in 30 minutes", Preferences(quantity=30, minutes=90, budget=9999))
+    assert result.minutes == 30
+    assert result.quantity is None and result.budget is None

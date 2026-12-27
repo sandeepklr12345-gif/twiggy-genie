@@ -98,13 +98,15 @@ def create_app():
         ("POST", "/api/token"): {"customer"},
     }
 
-    def permitted(ip, path, owner=None):
+    def permitted(ip, path, owner=None, internal=False):
         minute = minute_now()
         with lock:
             if buckets.get("minute") != minute:
                 buckets.clear()
                 buckets["minute"] = minute
             keys = [(("owner", owner), 90)] if owner else [(("peer", ip), 120)]
+            if internal:
+                keys = [(("genie_owner", owner), 300)] if owner else [(("genie_peer", ip), 600)]
             if not owner and path in ("/api/signup", "/api/login"):
                 keys.append(((ip, "auth"), 10))
             for key, limit in keys:
@@ -127,7 +129,8 @@ def create_app():
     async def guard(request, call_next):
         path = request.scope["path"]
         route = (request.method, path)
-        if not permitted(request.client.host if request.client else "unknown", path):
+        internal = path == "/mcp" and request.scope.get("twiggy.internal_mcp") is True
+        if not permitted(request.client.host if request.client else "unknown", path, internal=internal):
             return JSONResponse({"detail": "Rate limit"}, 429, headers={"Retry-After": "60"})
         if request.method == "POST":
             site = request.headers.get("sec-fetch-site")
@@ -164,7 +167,7 @@ def create_app():
                                     headers={"WWW-Authenticate": "Bearer"})
             if user.role not in permissions[route] or (path == "/api/token" and auth is not None):
                 return JSONResponse({"detail": "Forbidden"}, 403)
-            if path != "/api/logout" and not permitted(None, path, owner=user.id):
+            if path != "/api/logout" and not permitted(None, path, owner=user.id, internal=internal):
                 return JSONResponse({"detail": "Account rate limit"}, 429,
                                     headers={"Retry-After": "60"})
             request.state.user = user

@@ -25,26 +25,23 @@ def score_dish(query, dish_name, venue_name=""):
     if not q_tokens:
         return 0.0
     d_tokens = _tokens(dish_name)
-    v_tokens = _tokens(venue_name)
     if not d_tokens:
         return 0.0
 
     d_set = set(d_tokens)
-    all_set = d_set | set(v_tokens)
     matched = 0.0
     for token in q_tokens:
         if token in d_set:
             matched += 1.0
         elif any(syn in d_set for syn in _SYNONYMS.get(token, ())):
             matched += 0.85
-        elif any(SequenceMatcher(None, token, cand).ratio() >= 0.82 for cand in d_tokens if len(cand) >= 4):
+        elif len(token) >= 4 and any(SequenceMatcher(None, token, cand).ratio() >= 0.84
+                                     for cand in d_tokens if len(cand) >= 4):
             matched += 0.8
-        elif token in all_set:
-            matched += 0.3
-
-    token_score = matched / len(q_tokens)
-    phrase_ratio = SequenceMatcher(None, " ".join(q_tokens), " ".join(d_tokens)).ratio()
-    return max(token_score, phrase_ratio if phrase_ratio >= 0.78 else 0.0)
+        else:
+            # A missing ingredient cannot be supplied by the venue name or other strong hits.
+            return 0.0
+    return matched / len(q_tokens)
 
 
 def retrieve_matches(query, candidates, threshold=0.65):

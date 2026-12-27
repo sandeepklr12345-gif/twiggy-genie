@@ -1,5 +1,6 @@
 """Extract preferences only. The model never receives credentials or tool authority."""
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -96,11 +97,9 @@ def parse(text, guess):
         words = set(re.findall(r"\w+", phrase))
         if phrase not in text or (field != "venue" and not (words - generic)):
             prefs.pop(field)
-    if not re.search(r"\d", text):
-        prefs.pop("budget", None)
-        prefs.pop("minutes", None)
-        if not re.search(r"\b(?:one|two|three|four)\b", text):
-            prefs.pop("quantity", None)
+    # A number in the restaurant name or an ETA cannot authorize a larger order.
+    for field in ("budget", "minutes", "quantity"):
+        prefs.pop(field, None)
     if "avoid" in prefs:
         prefs["avoid"] = [
             tag.strip().casefold() for tag in prefs["avoid"]
@@ -110,7 +109,7 @@ def parse(text, guess):
     for key, pattern in [
         ("budget", r"(?:under|within|below|budget(?: of)?|up to|max)\s*(?:rs\.?|₹)?\s*(\d+)(?!\d|\s*min)"),
         ("minutes", r"(\d+)\s*min"),
-        ("quantity", r"(?:make it |order |for |get me |^)(one|two|three|four|\d+)\b(?!\s*min)"),
+        ("quantity", r"(?:make it |order |add |for |get me |^)(one|two|three|four|\d+)\b(?!\s*min)"),
     ]:
         if match := re.search(pattern, text):
             value = match[1]
@@ -184,7 +183,7 @@ def is_deterministic_turn(text):
         return True
     if not _SEARCH_VERB.search(text) and not re.search(r"\bfrom\b", text):
         parsed = parse(text, Preferences()).model_dump(exclude_unset=True)
-        if parsed and not any(k in parsed for k in ("dish", "venue", "cuisine")):
+        if any(parsed.values()) and not any(k in parsed for k in ("dish", "venue", "cuisine")):
             return True
     return False
 
@@ -198,11 +197,12 @@ def is_new_search(text, change, swap=False):
     return bool(any(k in change for k in ("dish", "venue", "cuisine")) or _SEARCH_VERB.search(text))
 
 
-async def route_and_infer(text, cache=None):
+async def route_and_infer(text, cache=None, *, owner=None):
     """Route trivial turns to rules, repeated turns to cache, and complex turns to the LLM."""
     if not os.getenv("GENIE_LLM_URL") or is_deterministic_turn(text):
         return Preferences(), "rules"
-    cache_key = (os.getenv("GENIE_LLM_URL", ""), os.getenv("GENIE_MODEL", "qwen2.5:7b"), text)
+    cache_key = (owner, os.getenv("GENIE_LLM_URL", ""), os.getenv("GENIE_MODEL", "qwen2.5:7b"),
+                 hashlib.sha256(text.encode()).digest())
     if cache is not None and (cached := cache.get(cache_key)) is not None:
         return cached, "cache"
     guess, mode = await infer(text)

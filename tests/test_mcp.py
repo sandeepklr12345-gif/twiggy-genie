@@ -87,6 +87,7 @@ async def exercise(base, now, real):
             prof_a = json.loads((await first.read_resource("twiggy://me/profile")).contents[0].text)
             prof_b = json.loads((await second.read_resource("twiggy://me/profile")).contents[0].text)
             assert prof_a["id"] != prof_b["id"] and prof_a["profile"]["city"] == "Bengaluru"
+            assert set(prof_a["profile"]) == {"diet", "allergens", "budget", "city"}
             bad_qty = await first.call_tool("add_to_cart", {"dish": dish, "quantity": -1})
             assert bad_qty.isError and "quantity" in bad_qty.content[0].text
             query = dict(destination=POINT)

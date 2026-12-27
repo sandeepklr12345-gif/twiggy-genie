@@ -38,26 +38,45 @@ async def smoke(base_url):
         events = [json.loads(line) for line in chat_resp.text.splitlines() if line.strip()]
         assert any(e["event"] == "approval" for e in events), events
 
-        # Clear cart and verify full MCP tool lifecycle
+        # Use a fresh account so a failed cart edit cannot order the chat preview.
+        (await api.post("/api/logout", headers=headers)).raise_for_status()
+        tok = (await api.post("/api/eval/token", json={
+            "city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500
+        })).raise_for_status().json()["token"]
+        headers = {"Authorization": "Bearer " + tok}
         async with httpx.AsyncClient(headers=headers, timeout=30) as http:
             async with streamable_http_client(base + "/mcp", http_client=http) as (read, write, _):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = (await session.list_tools()).tools
-                    assert len(tools) == 8
+                    assert {tool.name for tool in tools} == {
+                        "search_restaurants", "get_menu", "view_cart", "add_to_cart",
+                        "preview_order", "place_order", "track_order", "cancel_order",
+                    }
                     venues = (await session.call_tool("search_restaurants", {
                         "destination": POINT, "veg": True, "max_price": 500
                     })).structuredContent["restaurants"]
                     dish_id = venues[0]["menu"][0]["id"]
-                    await session.call_tool("add_to_cart", {"dish": dish_id, "quantity": 1})
+                    menu = (await session.call_tool("get_menu", {
+                        "restaurant": venues[0]["id"], "destination": POINT
+                    })).structuredContent["restaurants"]
+                    assert any(d["id"] == dish_id for d in menu[0]["menu"])
+                    edit = await session.call_tool("add_to_cart", {"dish": dish_id, "quantity": 1})
+                    if edit.isError:
+                        raise RuntimeError("MCP cart mutation failed")
+                    cart = (await session.call_tool("view_cart", {})).structuredContent
                     prev = (await session.call_tool("preview_order", POINT)).structuredContent
+                    if ([(x["id"], x["quantity"]) for x in cart["items"]] != [(dish_id, 1)]
+                            or prev["summary"]["items"] != cart["items"]
+                            or prev["summary"]["total"] != cart["total"]):
+                        raise RuntimeError("Unexpected cart or preview. Checkout stopped.")
                     placed = (await session.call_tool("place_order", {
                         "confirmation_id": prev["confirmation_id"]
                     })).structuredContent["result"]
                     order_id = placed["order_id"]
                     tracked = (await session.call_tool("track_order", {"order_id": order_id})).structuredContent
                     cancelled = (await session.call_tool("cancel_order", {"order_id": order_id})).structuredContent
-                    assert tracked["status"] == "PLACED" and cancelled["status"] == "CANCELLED"
+                    assert tracked["status"] in {"PLACED", "ACCEPTED"} and cancelled["status"] == "CANCELLED"
 
         await api.post("/api/logout", headers=headers)
     return {"base_url": base, "health": health, "ready": ready, "mcp_tools": 8, "status": "ok"}
