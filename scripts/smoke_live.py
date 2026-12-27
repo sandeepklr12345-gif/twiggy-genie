@@ -93,7 +93,11 @@ async def exercise(api, a, b, owner_headers, headers):
           and preview["summary"]["items"] == cart["items"]
           and preview["summary"]["total"] == cart["total"] == 343, "pre-checkout totals")
     approval = dict(confirmation_id=preview["confirmation_id"])
-    placed = (await call(a, "place_order", approval))["result"]
+    attempts = await asyncio.gather(*(a.call_tool("place_order", approval) for _ in range(2)))
+    winners = [item for item in attempts if not item.isError]
+    check(len(winners) == 1 and any(item.isError and "Preview again" in item.content[0].text
+                                   for item in attempts), "concurrent consumption")
+    placed = winners[0].structuredContent["result"]
     key = dict(order_id=placed["order_id"])
     try:
         tracked = await call(a, "track_order", key)
@@ -126,7 +130,7 @@ async def exercise(api, a, b, owner_headers, headers):
     await call(b, "add_to_cart", dict(edit, quantity=0))
 
 
-async def smoke(base_url):
+async def smoke(base_url, *, expiry=False):
     async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=75) as api:
         for attempt in range(5):
             resp = await api.get("/healthz")
@@ -135,19 +139,31 @@ async def smoke(base_url):
                 continue
             health = resp.raise_for_status().json()
             break
-        ready = (await api.get("/readyz")).raise_for_status().json()
+        ready = (await api.get("/readyz?strict=1")).raise_for_status().json()
         check(health.get("alive") and ready.get("ready"), "health and readiness")
         check("Ask Genie" in (await api.get("/")).raise_for_status().text, "web app")
         check((await api.post("/mcp")).status_code == 401, "anonymous request")
         async with account(api, 500) as (a, owner_headers, a_id), account(api, 5000) as (b, headers, b_id):
             check(a_id != b_id, "fresh identities")
             await exercise(api, a, b, owner_headers, headers)
+            if expiry:
+                await call(a, "add_to_cart", dict(dish="D0001", quantity=1))
+                preview = await call(a, "preview_order", POINT)
+                print("Waiting for a real five-minute preview expiry", flush=True)
+                await asyncio.sleep(303)
+                check((await call(a, "view_cart"))["total"] == 343, "cart survived idle interval")
+                await call(a, "place_order", dict(confirmation_id=preview["confirmation_id"]),
+                           reject="Preview again")
+                await call(a, "add_to_cart", dict(dish="D0001", quantity=0))
     return {"status": "ok", "mcp_tools": len(TOOLS), "accounts": 2, "guardrails": "passed",
             "hinglish": "preview declined", "history": "fresh preview", "sse": "cancelled",
-            "simulated_order": "cancelled"}
+            "simulated_order": "cancelled", "concurrent_winners": 1,
+            "revision": health.get("revision"), "expiry_checked": expiry}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="https://twiggy-genie-j19y.onrender.com")
-    print(json.dumps(asyncio.run(smoke(parser.parse_args().base_url)), indent=2))
+    parser.add_argument("--expiry", action="store_true", help="Also wait five minutes and reject a stale preview")
+    args = parser.parse_args()
+    print(json.dumps(asyncio.run(smoke(args.base_url, expiry=args.expiry)), indent=2))
