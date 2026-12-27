@@ -2,7 +2,6 @@
 import asyncio
 import json
 import re
-import time
 from contextlib import asynccontextmanager
 from typing import TypedDict
 
@@ -14,11 +13,11 @@ from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import Field, ValidationError
-from sqlalchemy import JSON, Column, Integer, String, Table, delete, insert, select
+from twiggy.agent.context import SessionContextStore, resolve_turn_context
 
-from twiggy.catalog import Dish, Model, Point, schema
+from twiggy.catalog import Dish, Model, Point
 from twiggy.browser import demo_page
-from twiggy.agent.intent import IntentCache, is_new_search, normalize, parse, route_and_infer, dish_choice
+from twiggy.agent.intent import IntentCache, normalize, parse, route_and_infer, dish_choice
 from twiggy.agent.planning import rank, explanation
 from twiggy.agent.extras import attach_tracking, usual
 from twiggy.agent.rag import retrieve_matches
@@ -82,6 +81,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
 
     async def decide(state):
         text = normalize(state["text"])
+        text = re.sub(r"^(?:make that|set it to|change it to)\b", "make it", text)
         clarification = memory.pop("clarification", None)
         offers = memory.pop("offers", [])
         can_browse = memory.pop("can_browse", False)
@@ -170,23 +170,21 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if mode == "fallback":
             failures.labels("provider").inc()
         emit("parser", mode)
+        if text in {"one more", "another one", "add another"}:
+            if not memory.get("selected"):
+                return finish("Which dish would you like more of?")
+            change["quantity"] = memory.get("prefs", {}).get("quantity", 1) + 1
         if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
             return finish("Would you like to search for a dish, edit the cart or preview it?")
-        old = memory.get("prefs", {})
         answering = bool(clarification and change.get("dish") in clarification["dishes"])
-        adding = (bool(re.search(r"\b(?:add|also|plus)\b", text)) or
-                  (answering and clarification["adding"])) and not swap
-        retained = ("veg", "jain", "avoid", "budget", "minutes") if adding else ("veg", "jain", "avoid")
-        base = {k: old[k] for k in retained if k in old} if not answering and is_new_search(
-            text, change, swap=swap) else old
-        prefs = {**base, **change}
-        if adding:
-            for cap in ("budget", "minutes"):
-                if cap in old and cap in change:
-                    prefs[cap] = min(old[cap], change[cap])
-        prefs["avoid"] = sorted(set(old.get("avoid", [])) | set(change.get("avoid", [])))
-        for flag in ["veg", "jain"]:
-            prefs[flag] = old.get(flag, False) or change.get(flag, False)
+        plan = resolve_turn_context(text, change, memory, has_cart=bool(memory.get("cart_ids")),
+                                    answering=answering, additive=answering and clarification["adding"])
+        if plan.clarify_message:
+            return finish(plan.clarify_message)
+        adding = plan.kind == "add_dish"
+        prefs = plan.prefs
+        if plan.kind == "quantity_edit":
+            text = "make it " + str(prefs["quantity"])
         if swap:
             prefs.pop("dish", None)
             if " for " in text or " with " in text:
@@ -379,38 +377,12 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
 
 def attach_chat(app, permissions, public):
     attach_tracking(app, permissions)
-    chat_states = Table(
-        "chat_states", schema,
-        Column("session_key", String, primary_key=True),
-        Column("data", JSON, nullable=False),
-        Column("updated", Integer, nullable=False),
-        keep_existing=True,
-    )
-    schema.create_all(app.state.db_engine, tables=[chat_states])
+    store = SessionContextStore(app.state.db_engine)
     busy = set()
     intent_cache = IntentCache()
     public.add(("GET", "/genie"))
     public.add(("GET", "/"))
     permissions["POST", "/api/genie"] = {"customer", "evaluator"}
-
-    last_cleanup = 0
-
-    def load_memory(session_key):
-        nonlocal last_cleanup
-        cutoff = int(time.time()) - 1800
-        with app.state.db_engine.begin() as db:
-            if time.monotonic() - last_cleanup >= 60:
-                db.execute(delete(chat_states).where(chat_states.c.updated < cutoff))
-                last_cleanup = time.monotonic()
-            row = db.scalar(select(chat_states.c.data).where(
-                chat_states.c.session_key == session_key, chat_states.c.updated >= cutoff))
-            return dict(row) if isinstance(row, dict) else {}
-
-    def save_memory(session_key, state):
-        now = int(time.time())
-        with app.state.db_engine.begin() as db:
-            db.execute(delete(chat_states).where(chat_states.c.session_key == session_key))
-            db.execute(insert(chat_states).values(session_key=session_key, data=state, updated=now))
 
     @app.get("/")
     @app.get("/genie")
@@ -428,7 +400,9 @@ def attach_chat(app, permissions, public):
             busy.add(key)
             memory = None
             try:
-                memory = await asyncio.to_thread(load_memory, key)
+                memory, pending = await asyncio.to_thread(store.load, key, request.state.user.id)
+                if pending:
+                    memory["pending"] = pending
                 async with connection(request) as session:
                     agent = workflow(session, memory, request.state.user.profile,
                                      turn.destination.model_dump(), (app.state.db_engine, request.state.user.id),
@@ -449,7 +423,8 @@ def attach_chat(app, permissions, public):
             finally:
                 try:
                     if memory is not None:
-                        await asyncio.to_thread(save_memory, key, memory)
+                        await asyncio.to_thread(store.save, key, request.state.user.id,
+                                                memory, memory.get("pending"))
                 finally:
                     busy.discard(key)
 

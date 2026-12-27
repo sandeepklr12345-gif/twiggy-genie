@@ -11,18 +11,11 @@ from twiggy import commerce
 from twiggy.catalog import schema
 
 
+from twiggy.agent.context import get_order_history_preferences
+
+
 def usual(engine, owner):
-    orders = schema.tables["orders"]
-    query = (select(orders.c.data).where(orders.c.owner == owner,
-             orders.c.data["cancelled"].as_boolean().is_(False))
-             .order_by(orders.c.data["placed"].as_integer().desc(), orders.c.id.desc())
-             .limit(1))
-    with engine.connect() as db:
-        data = db.scalar(query)
-    if data and len(data["items"]) == 1:
-        item = data["items"][0]
-        return item["id"], item["quantity"]
-    return None
+    return get_order_history_preferences(engine, owner, limit=1)["usual_single_dish"]
 
 
 def snapshot(engine, owner, key):

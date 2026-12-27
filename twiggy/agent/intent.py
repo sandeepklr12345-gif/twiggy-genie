@@ -212,15 +212,6 @@ def is_deterministic_turn(text):
     return False
 
 
-def is_new_search(text, change, swap=False):
-    """Distinguish fresh search requests from refinements of the active dish."""
-    if swap or re.match(r"make it\b", text):
-        return False
-    if set(change) == {"quantity"} and not re.search(r"\b(?:find|want|craving|add|something)\b", text):
-        return False
-    return bool(any(k in change for k in ("dish", "venue", "cuisine")) or _SEARCH_VERB.search(text))
-
-
 async def route_and_infer(text, cache=None, *, owner=None):
     """Route trivial turns to rules, repeated turns to cache, and complex turns to the LLM."""
     if not os.getenv("GENIE_LLM_URL") or is_deterministic_turn(text):
