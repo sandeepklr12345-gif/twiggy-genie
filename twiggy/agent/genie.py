@@ -18,7 +18,8 @@ from sqlalchemy import JSON, Column, Integer, String, Table, delete, insert, sel
 
 from twiggy.catalog import Dish, Model, Point, schema
 from twiggy.browser import demo_page
-from twiggy.agent.intent import IntentCache, is_new_search, normalize, parse, route_and_infer
+from twiggy.agent.intent import IntentCache, is_new_search, normalize, parse, route_and_infer, dish_choice
+from twiggy.agent.planning import rank, explanation
 from twiggy.agent.extras import attach_tracking, usual
 from twiggy.agent.rag import retrieve_matches
 from twiggy.observability import span, failures
@@ -81,6 +82,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
 
     async def decide(state):
         text = normalize(state["text"])
+        clarification = memory.pop("clarification", None)
         offers = memory.pop("offers", [])
         can_browse = memory.pop("can_browse", False)
         additive_options = memory.pop("additive_options", False)
@@ -157,7 +159,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                     (memory.get("selected") and re.search(r"\b(less spicy|milder)\b", text)))
         if swap and not memory.get("selected"):
             return finish("Which dish should I replace?")
-        if text in {"hi", "hello", "something nice", "anything", "order food"}:
+        if text in {"hi", "hello", "something nice", "anything", "order food", "surprise me"}:
             return finish("What dish or cuisine would you like?")
         try:
             with span("genie.interpret"):
@@ -171,9 +173,11 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
             return finish("Would you like to search for a dish, edit the cart or preview it?")
         old = memory.get("prefs", {})
-        adding = bool(re.search(r"\b(?:add|also|plus)\b", text)) and not swap
+        answering = bool(clarification and change.get("dish") in clarification["dishes"])
+        adding = (bool(re.search(r"\b(?:add|also|plus)\b", text)) or
+                  (answering and clarification["adding"])) and not swap
         retained = ("veg", "jain", "avoid", "budget", "minutes") if adding else ("veg", "jain", "avoid")
-        base = {k: old[k] for k in retained if k in old} if is_new_search(
+        base = {k: old[k] for k in retained if k in old} if not answering and is_new_search(
             text, change, swap=swap) else old
         prefs = {**base, **change}
         if adding:
@@ -193,10 +197,14 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             if "milder" in text:
                 prefs["spicy"] = False
         memory["prefs"] = prefs
+        if choices := dish_choice(text):
+            memory["clarification"] = {"dishes": choices, "adding": adding}
+            prefs.pop("dish", None)
+            return finish(f"Which would you prefer, {choices[0]} or {choices[1]}?")
         if re.match(r"make it\b", text) and not memory.get("selected"):
             return finish("Which dish should I add?")
         if not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
-                or "spicy" in prefs or prefs.get("budget")):
+                or "spicy" in prefs or prefs.get("budget") or prefs.get("goal")):
             return finish("What dish or cuisine would you like?")
         return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap,
                 "text": text, "adding": adding}
@@ -282,7 +290,7 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         phrase = re.compile(r"(?<!\w)" + re.escape(dish_query) + r"(?!\w)")
         matches = [(row, name) for row, name in eligible_pool
                    if not dish_query or phrase.search(row["name"].casefold())]
-        matches.sort(key=lambda x: (x[0]["eta"], x[0]["price"], x[0]["id"]))
+        matches = rank(matches, prefs.get("goal"))
         if (not matches and dish_query and not state.get("repeat_id")
                 and not choice and not state["text"].startswith("make it")):
             matches = retrieve_matches(dish_query, eligible_pool)
@@ -328,7 +336,8 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
         memory.update(selected=item, venue=venue, prefs=prefs,
                       cart_ids=[x["id"] for x in updated["items"]])
         emit("cart", updated)
-        emit("reply", f"{venue} · {item['diet']} · spice {item['spice']}/5. "
+        emit("reply", explanation(prefs.get("goal"), item) +
+             f"{venue} · {item['diet']} · spice {item['spice']}/5. "
              f"Cart total ₹{updated['total']} within ₹{budget}.")
         return {"next_node": "preview"}
 
