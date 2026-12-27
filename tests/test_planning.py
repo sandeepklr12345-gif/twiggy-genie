@@ -77,3 +77,16 @@ def test_alternatives_are_opt_in_and_revalidated(ask):
     assert "Soup" in offered and "Rice" not in offered and "add_to_cart" not in offered
     assert items(ask("choose 1")) == [("soup", 1)]
     assert "place_order" not in str(ask("no"))
+
+
+def test_recommendation_survives_weather_failure_and_waits_for_choice(ask, monkeypatch):
+    from twiggy.agent.recommend import WeatherResult
+
+    async def unavailable(self, city):
+        assert city == "Bengaluru"
+        return WeatherResult(status="unavailable")
+
+    monkeypatch.setattr("twiggy.agent.recommend.WeatherProvider.fetch_city_weather", unavailable)
+    options = str(ask("recommend something under 100"))
+    assert "Soup" in options and "Rice" not in options and "add_to_cart" not in options
+    assert items(ask("choose 1")) == [("soup", 1)]

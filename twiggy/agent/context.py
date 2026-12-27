@@ -126,7 +126,7 @@ _PRONOUN_EDIT = re.compile(
 )
 _ADD_VERB = re.compile(r"\b(?:add|also|plus|with a)\b")
 _SEARCH_VERB = re.compile(
-    r"\b(?:order|find|get me|want|craving|show me|give me|looking for|something|switch to)\b"
+    r"\b(?:order|find|get me|want|craving|show me|give me|looking for|something|switch to|recommend|suggest|recommendations|suggestions)\b"
 )
 
 

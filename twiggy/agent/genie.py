@@ -19,6 +19,7 @@ from twiggy.catalog import Dish, Model, Point
 from twiggy.browser import demo_page
 from twiggy.agent.intent import IntentCache, normalize, parse, route_and_infer, dish_choice
 from twiggy.agent.planning import rank, explanation
+from twiggy.agent.recommend import WeatherProvider, recommend_from_eligible
 from twiggy.agent.extras import attach_tracking, usual
 from twiggy.agent.rag import retrieve_matches
 from twiggy.observability import span, failures
@@ -38,6 +39,7 @@ class State(TypedDict, total=False):
     suggest: bool
     adding: bool
     choice: dict
+    recommend: bool
 
 
 @asynccontextmanager
@@ -62,7 +64,7 @@ class StopTurn(Exception):
     pass
 
 
-def workflow(session, memory, profile, destination, history, intent_cache=None):
+def workflow(session, memory, profile, destination, history, intent_cache=None, weather=None):
     def emit(kind, value):
         get_stream_writer()({"event": kind, "data": value})
 
@@ -176,7 +178,9 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             if not memory.get("selected"):
                 return finish("Which dish would you like more of?")
             change["quantity"] = memory.get("prefs", {}).get("quantity", 1) + 1
-        if not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
+        recommend = bool(re.search(r"\b(?:recommend|suggest|recommendations|suggestions)\b", text)
+                         and not re.match(r"^(?:please )?(?:order|add|get me)\b", text))
+        if not recommend and not swap and not any(v for v in change.values()) and change.get("spicy") is not False:
             return finish("Would you like to search for a dish, edit the cart or preview it?")
         answering = bool(clarification and change.get("dish") in clarification["dishes"])
         plan = resolve_turn_context(text, change, memory, has_cart=bool(memory.get("cart_ids")),
@@ -205,11 +209,11 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
             return finish(f"Which would you prefer, {choices[0]} or {choices[1]}?")
         if re.match(r"make it\b", text) and not memory.get("selected"):
             return finish("Which dish should I add?")
-        if not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
+        if not recommend and not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
                 or "spicy" in prefs or prefs.get("budget") or prefs.get("goal")):
             return finish("What dish or cuisine would you like?")
         return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap,
-                "text": text, "adding": adding}
+                "text": text, "adding": adding, "recommend": recommend}
 
     async def select(state):
         prefs = dict(memory.get("prefs", {}))
@@ -297,7 +301,6 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                 eligible_pool.append((row, restaurant["name"]))
         matches = [(row, name) for row, name in eligible_pool
                    if not dish_query or phrase.search(row["name"].casefold())]
-        matches = rank(matches, prefs.get("goal"))
         if (not matches and dish_query and not state.get("repeat_id")
                 and not choice and not state["text"].startswith("make it")):
             matches = retrieve_matches(dish_query, eligible_pool)
@@ -325,7 +328,16 @@ def workflow(session, memory, profile, destination, history, intent_cache=None):
                 scope = "other items here" if keep_cart else "other dishes and restaurants"
                 return finish(reason + f" Search {scope} with the same limits? Say “show alternatives”.")
             return finish(reason + " What would you like to change?")
-        if browsing:
+        # Explicit goals outrank contextual hints. Never broaden a named search.
+        if state.get("recommend") and not prefs.get("goal") and not dish_query:
+            forecast = await weather.fetch_city_weather(profile["city"]) if weather else None
+            bundle = recommend_from_eligible(matches, weather=forecast, limit=len(matches))
+            by_id = {row["id"]: (row, venue) for row, venue in matches}
+            boosted = [by_id.pop(signal.dish_id) for signal in bundle.items]
+            matches = boosted + rank(by_id.values(), None)
+        elif prefs.get("goal") or not dish_query or phrase.search(matches[0][0]["name"].casefold()):
+            matches = rank(matches, prefs.get("goal"))
+        if browsing or state.get("recommend"):
             options, lines = [], []
             for item, venue in matches[:3]:
                 options.append({"identity": (item["id"], item["price"], item["name"], item["restaurant"])})
@@ -396,6 +408,7 @@ def attach_chat(app, permissions, public):
     store = SessionContextStore(app.state.db_engine)
     busy = set()
     intent_cache = IntentCache()
+    weather = WeatherProvider()
     public.add(("GET", "/genie"))
     public.add(("GET", "/"))
     permissions["POST", "/api/genie"] = {"customer", "evaluator"}
@@ -422,7 +435,7 @@ def attach_chat(app, permissions, public):
                 async with connection(request) as session:
                     agent = workflow(session, memory, request.state.user.profile,
                                      turn.destination.model_dump(), (app.state.db_engine, request.state.user.id),
-                                     intent_cache)
+                                     intent_cache, weather)
                     try:
                         async for event in agent.astream(
                                 {"text": turn.message.casefold().strip(" .!?")},
