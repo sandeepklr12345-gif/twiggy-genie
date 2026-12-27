@@ -100,9 +100,42 @@ class Observe:
                 request_id.reset(token)
 
 
+def readiness_report(engine, app, strict_v1=False):
+    """Inspect database health, catalogue counts, release commit, and MCP mount status."""
+    from sqlalchemy import func, select
+    from twiggy.mcp_tools import TOOLS
+    from twiggy.catalog import dishes, restaurants
+
+    started = time.perf_counter()
+    db_status = "ok"
+    shop_count = 0
+    dish_count = 0
+    try:
+        with engine.connect() as db:
+            shop_count = int(db.scalar(select(func.count()).select_from(restaurants)) or 0)
+            dish_count = int(db.scalar(select(func.count()).select_from(dishes)) or 0)
+    except Exception:
+        db_status = "unavailable"
+    db_ms = round((time.perf_counter() - started) * 1000, 2)
+
+    mcp_mounted = any(getattr(route, "path", None) == "/mcp" for route in getattr(app, "routes", ()))
+    v1_complete = shop_count == 120 and dish_count == 3000
+    has_rows = shop_count > 0 and dish_count > 0
+    catalogue_ok = v1_complete if strict_v1 else has_rows
+    ready = db_status == "ok" and catalogue_ok and mcp_mounted
+    release = (os.getenv("RELEASE_COMMIT") or os.getenv("RENDER_GIT_COMMIT") or "").strip()[:12] or "unknown"
+    if not all(c in "0123456789abcdef" for c in release):
+        release = "unknown"
+    return {
+        "ready": ready,
+        "database": {"status": db_status, "latency_ms": db_ms},
+        "catalogue": {"restaurants": shop_count, "dishes": dish_count, "v1_complete": v1_complete},
+        "mcp": {"mounted": mcp_mounted, "tools": len(TOOLS) if mcp_mounted else 0},
+        "release": release,
+    }
+
+
 def install(app, public, engine):
-    from sqlalchemy import select
-    from twiggy.catalog import restaurants, dishes
 
     public.update({("GET", "/healthz"), ("GET", "/readyz")})
 
@@ -114,13 +147,10 @@ def install(app, public, engine):
         return {"alive": True}
 
     @app.get("/readyz")
-    def ready():
-        try:
-            with engine.connect() as db:
-                ok = all(db.scalar(select(t.c.id).limit(1)) for t in (restaurants, dishes))
-        except Exception:
-            ok = False
-        return JSONResponse({"ready": ok}, 200 if ok else 503)
+    def ready(request: Request):
+        strict = request.query_params.get("strict") == "1" or os.getenv("STRICT_V1_READINESS") == "1"
+        report = readiness_report(engine, app, strict_v1=strict)
+        return JSONResponse(report, 200 if report["ready"] else 503)
 
     @app.get("/metrics")
     def metrics(request: Request):
