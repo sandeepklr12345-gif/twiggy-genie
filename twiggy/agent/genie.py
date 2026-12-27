@@ -4,12 +4,11 @@ import json
 import re
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import TypedDict
 
 import httpx
 from fastapi import Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
@@ -17,6 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 from pydantic import Field, ValidationError
 
 from twiggy.catalog import Dish, Model, Point
+from twiggy.browser import demo_page
 from twiggy.agent.intent import infer, parse
 from twiggy.observability import span, failures
 
@@ -120,12 +120,12 @@ def workflow(session, memory, profile, destination):
                     prefs["dish"] = replacement
             if "milder" in text:
                 prefs["spicy"] = False
+        memory["prefs"] = prefs
         if re.match(r"make it\b", text) and not memory.get("selected"):
             return finish("Which dish should I add?")
         if not (any(prefs.get(k) for k in ("dish", "venue", "cuisine", "jain", "veg"))
                 or "spicy" in prefs or prefs.get("budget")):
             return finish("What dish or cuisine would you like?")
-        memory["prefs"] = prefs
         return {"next_node": "select", "quantity": prefs.get("quantity", 1), "swap": swap}
 
     async def select(state):
@@ -193,7 +193,11 @@ def workflow(session, memory, profile, destination):
         return finish(f"{lines} · ₹{summary['total']} · {summary['eta']} min. {question}? Reply yes or no.")
 
     async def preview(state):
-        return prompt(await tool("preview_order", **destination))
+        prefs = memory.get("prefs", {})
+        limits = dict(max_total=prefs.get("budget"), max_eta=prefs.get("minutes"),
+                      veg=prefs.get("veg", False), jain=prefs.get("jain", False),
+                      avoid=prefs.get("avoid", []))
+        return prompt(await tool("preview_order", **destination, limits=limits))
 
     async def checkout(state):
         pending = memory.pop("pending")
@@ -222,7 +226,7 @@ def attach_chat(app, permissions, public):
 
     @app.get("/genie")
     def page():
-        return FileResponse(Path(__file__).resolve().parents[1] / "web" / "genie.html")
+        return demo_page()
 
     @app.post("/api/genie")
     async def chat(request: Request, turn: Turn):

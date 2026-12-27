@@ -12,7 +12,7 @@ from starlette.routing import Route
 
 from twiggy.observability import span, failures
 from twiggy.catalog import Dish, Model, Point
-from twiggy.commerce import Approval, Edit, Search, Tracking
+from twiggy.commerce import Approval, Edit, PreviewInput, Search, Tracking
 
 
 class Empty(Model):
@@ -86,7 +86,7 @@ TOOLS = {
     "add_to_cart": (Edit, Cart, "Set absolute quantity for dish ID. Zero removes it. "
                    "Changes invalidate prior approval."),
     "view_cart": (Empty, Cart, "Read the authenticated user's current cart and total in INR."),
-    "preview_order": (Point, Preview, "Use delivery lat/lon. Show the quote and ask for "
+    "preview_order": (PreviewInput, Preview, "Use delivery lat/lon and optional stricter limits. Show the quote and ask for "
                       "explicit consent before placing. Expires is Unix time in seconds."),
     "place_order": (Approval, Checkout, "Use an approved preview ID once. If result.challenge "
                     "is true, ask again and use the NEW ID with confirm_high_value=true."),

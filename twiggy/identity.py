@@ -11,7 +11,7 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import (JSON, Column, ForeignKey, Integer, MetaData, String,
                         Table, create_engine, delete, insert, select)
 from sqlalchemy.exc import IntegrityError
@@ -40,6 +40,17 @@ class Profile(BaseModel):
     city: str = Field(min_length=1, max_length=100)
     budget: int = Field(gt=0, le=1000000, strict=True)
     address: str = Field(default="", max_length=500)
+
+    @field_validator("allergens")
+    @classmethod
+    def clean_labels(cls, values):
+        labels = []
+        for value in values:
+            label = " ".join(value.split())
+            if not label or len(label) > 64 or any(c in label for c in ",;|"):
+                raise ValueError("Use one allergen per array entry")
+            labels.append(label)
+        return labels
 
 
 class Credentials(BaseModel):
@@ -87,14 +98,14 @@ def create_app():
         ("POST", "/api/token"): {"customer"},
     }
 
-    def permitted(ip, path):
+    def permitted(ip, path, owner=None):
         minute = minute_now()
         with lock:
             if buckets.get("minute") != minute:
                 buckets.clear()
                 buckets["minute"] = minute
-            keys = [(ip, 120)]
-            if path in ("/api/signup", "/api/login"):
+            keys = [(("owner", owner), 90)] if owner else [(("peer", ip), 120)]
+            if not owner and path in ("/api/signup", "/api/login"):
                 keys.append(((ip, "auth"), 10))
             for key, limit in keys:
                 if buckets.get(key, 0) >= limit:
@@ -119,7 +130,13 @@ def create_app():
         if not permitted(request.client.host if request.client else "unknown", path):
             return JSONResponse({"detail": "Rate limit"}, 429, headers={"Retry-After": "60"})
         if request.method == "POST":
-            if request.headers.get("sec-fetch-site") == "cross-site":
+            site = request.headers.get("sec-fetch-site")
+            origin = request.headers.get("origin")
+            # Browser form submissions, including same-site sibling domains,
+            # must not be able to spend an ambient login cookie.
+            cookie_write = COOKIE in request.cookies and "authorization" not in request.headers
+            if site == "cross-site" or (cookie_write and (
+                    site == "same-site" or (origin and origin != str(request.base_url).rstrip("/")))):
                 return JSONResponse({"detail": "Cross-site request"}, 403)
             if route in public and request.headers.get("content-type", "").split(";")[0] != "application/json":
                 return JSONResponse({"detail": "Expected JSON"}, 415)
@@ -129,11 +146,13 @@ def create_app():
             if route not in permissions:
                 return JSONResponse({"detail": "Unknown route"}, 404)
             auth = request.headers.get("authorization")
+            if len(request.headers.getlist("authorization")) > 1:
+                return JSONResponse({"detail": "Ambiguous credentials"}, 401)
             if path in {"/mcp", "/api/genie"}:
                 origin = request.headers.get("origin")
                 if origin and path == "/mcp" and origin != os.getenv("MCP_ALLOWED_ORIGIN"):
                     return JSONResponse({"detail": "Origin denied"}, 403)
-                if not auth or len(request.headers.getlist("authorization")) != 1:
+                if not auth:
                     return JSONResponse({"detail": "Bearer required"}, 401,
                                         headers={"WWW-Authenticate": "Bearer"})
             raw = request.cookies.get(COOKIE, "") if auth is None else (
@@ -145,6 +164,9 @@ def create_app():
                                     headers={"WWW-Authenticate": "Bearer"})
             if user.role not in permissions[route] or (path == "/api/token" and auth is not None):
                 return JSONResponse({"detail": "Forbidden"}, 403)
+            if path != "/api/logout" and not permitted(None, path, owner=user.id):
+                return JSONResponse({"detail": "Account rate limit"}, 429,
+                                    headers={"Retry-After": "60"})
             request.state.user = user
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -209,4 +231,6 @@ def create_app():
     attach_chat(app, permissions, public)
     from twiggy.observability import install as instrument
     instrument(app, public, engine)
+    from twiggy.browser import SecurityHeaders
+    app.add_middleware(SecurityHeaders)
     return app

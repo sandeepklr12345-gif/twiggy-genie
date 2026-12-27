@@ -27,6 +27,18 @@ class Edit(Model):
     quantity: int = Field(ge=0, le=30)
 
 
+class CheckoutLimits(Model):
+    max_total: int | None = Field(None, gt=0)
+    max_eta: int | None = Field(None, gt=0)
+    veg: bool = False
+    jain: bool = False
+    avoid: list[str] = Field(default_factory=list, max_length=50)
+
+
+class PreviewInput(Point):
+    limits: CheckoutLimits | None = None
+
+
 class Approval(Model):
     confirmation_id: str
     confirm_high_value: bool = False
@@ -66,7 +78,7 @@ def menu_rows(db, profile, query, now):
     return _commerce_rs.filter_menu(records, profile, query.model_dump(), now)
 
 
-def quote(db, user, items, now, destination=None):
+def quote(db, user, items, now, destination=None, limits=None):
     if not items:
         return dict(items=[], total=0)
     rows = db.execute(select(restaurants.c.data, dishes.c.data).join(dishes)
@@ -80,14 +92,22 @@ def quote(db, user, items, now, destination=None):
         dish = Dish(**data)
         require(dish.restaurant == restaurant.id, "Choose one restaurant")
         require(dish.allowed(user.profile), "Diet or allergen conflict", 403)
+        if limits:
+            diet = "jain" if limits.jain else "veg" if limits.veg else "nonveg"
+            require(dish.allowed({"diet": diet, "allergens": limits.avoid}),
+                    "Cart conflicts with your requested diet or allergens", 403)
         qty = items[dish.id]
         total += qty * dish.price
         prep = max(prep, dish.prep)
         lines.append(dict(id=dish.id, name=dish.name, price=dish.price, quantity=qty))
     require(total <= user.profile["budget"], "Over profile budget")
+    if limits and limits.max_total:
+        require(total <= limits.max_total, "Cart exceeds your requested budget")
     result = dict(restaurant=restaurant.id, items=lines, total=total, prep=prep)
     if destination:
         result.update(destination=destination.model_dump(), eta=prep + restaurant.travel(destination))
+        if limits and limits.max_eta:
+            require(result["eta"] <= limits.max_eta, "Cart exceeds your requested delivery time")
     return result
 
 
@@ -146,16 +166,18 @@ def install(app, engine, users, permissions):
             return quote(db, user, items, clock())
 
     @route("preview_order")
-    def preview(request: Request, destination: Point):
+    def preview(request: Request, destination: PreviewInput):
         user = request.state.user
         with engine.begin() as db:
             items, _ = lock(db, user.id)
             require(items, "Empty cart")
             now = clock()
-            result = quote(db, user, items, now, destination)
+            point = Point(lat=destination.lat, lon=destination.lon)
+            result = quote(db, user, items, now, point, destination.limits)
             pending = dict(confirmation_id=secrets.token_urlsafe(32), expires=now+300,
                            summary=result, needs_second_confirmation=result["total"] > 2000)
-            db.execute(carts.update().where(carts.c.owner == user.id).values(preview=pending))
+            stored = dict(pending, limits=destination.limits.model_dump() if destination.limits else None)
+            db.execute(carts.update().where(carts.c.owner == user.id).values(preview=stored))
             return pending
 
     @route("place_order")
@@ -167,13 +189,14 @@ def install(app, engine, users, permissions):
             require(pending and pending["confirmation_id"] == approval.confirmation_id
                     and pending["expires"] > now, "Preview again")
             old = pending["summary"]
-            result = quote(db, user, items, now, Point(**old["destination"]))
+            limits = CheckoutLimits.model_validate(pending["limits"]) if pending.get("limits") else None
+            result = quote(db, user, items, now, Point(**old["destination"]), limits)
             require(result == old, "Quote changed")
             if pending["needs_second_confirmation"]:
                 if "challenge" not in pending:
                     pending.update(challenge=True, confirmation_id=secrets.token_urlsafe(32))
                     db.execute(carts.update().where(carts.c.owner == user.id).values(preview=pending))
-                    return pending
+                    return {key: value for key, value in pending.items() if key != "limits"}
                 require(approval.confirm_high_value, "Second confirmation required")
             key = secrets.token_hex(16)
             result.update(placed=now, cancelled=False)
