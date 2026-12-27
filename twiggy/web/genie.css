@@ -44,6 +44,10 @@ aside .bar span,#jump { margin-left:auto }
 #chat { border:1px solid #b3c8b9; padding:6px; border-radius:19px; background:#fcfdf9 }
 #message { min-width:0; flex:1; padding:8px; border:none; outline:none; background:transparent }
 #chat button { width:44px; padding:0 }
+#chat { gap:4px }
+#delivery,#audio { margin:4px 16px; padding:7px 11px; background:var(--soft); border-radius:12px; font-size:13px }
+#delivery { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap }
+#speaker[aria-pressed=true],#mic[aria-pressed=true] { background:#c6f280 }
 .me,.reply,.error { width:fit-content; max-width:90%; border-radius:18px 18px 18px 4px; margin-block:9px; padding:11px 15px; background:var(--soft); font-size:15px; color:var(--ink); white-space:pre-line }
 .me { margin-left:auto; background:var(--green); color:white; border-radius:18px 18px 4px 18px }
 .error,#issue { color:#913611; background:#fff3e8 }

@@ -60,6 +60,7 @@ function draw(data, optimistic = false) {
 }
 
 function controls(active) {
+  stopVoice();
   busy = active;
   for (const button of document.querySelectorAll('button')) {
     button.disabled = active || button.dataset.bound === 'true' ||
@@ -84,6 +85,8 @@ async function start(p) {
   if (!response.ok) throw Error();
   token = (await response.json()).token;
   if (!modal.open) return;
+  tracking?.abort();
+  $('#delivery').hidden = true;
   settings = p;
   recent = uncertain = false;
   resetActions();
@@ -95,6 +98,7 @@ async function start(p) {
 }
 
 $('#settings').onclick = () => {
+  stopVoice();
   for (const [key,value] of Object.entries(settings)) profile.elements[key].value = value;
   $('#issue').textContent = '';
   modal.showModal();
@@ -190,7 +194,10 @@ async function send(text, qty) {
         draw(cart);
       }
       if (event === 'approval') approval = data;
-      if (event === 'placed') recent = true;
+      if (event === 'placed') {
+        recent = true;
+        watch(data);
+      }
       if (event === 'reply') {
         reply = data;
         if (data.startsWith('Connection interrupted')) throw Error();
@@ -199,6 +206,7 @@ async function send(text, qty) {
           changed = true;
         }
         line(data);
+        speak(data);
       }
     }
     if (!reply) throw Error();
@@ -234,5 +242,124 @@ document.addEventListener('click', event => {
   const button = event.target.closest('[data-ask]');
   if (button && !button.disabled) send(button.dataset.ask, +button.dataset.qty);
 });
+// Time changes only the proposed search. The user still chooses it.
+const hour = Number(new Intl.DateTimeFormat('en-GB', {
+  timeZone:'Asia/Kolkata', hour:'2-digit', hourCycle:'h23'
+}).format(new Date()));
+const meal = hour < 6 ? 'Late-night rice' : hour < 11 ? 'Breakfast dosa' :
+  hour < 16 ? 'Lunch biryani' : hour < 19 ? 'Evening samosa' : 'Dinner paneer';
+$('#season').textContent = meal;
+$('#season').dataset.ask = 'Order ' + meal.split(' ').pop();
+
+let tracking;
+async function watch(id) {
+  tracking?.abort();
+  tracking = new AbortController();
+  const {signal} = tracking;
+  const panel = $('#delivery');
+  panel.hidden = false;
+  const label = element('span', 'Connecting to delivery updates…');
+  panel.replaceChildren(label, action('My usual', 'my usual'));
+  let failures = 0;
+  while (!signal.aborted) {
+    try {
+      const response = await fetch('/api/genie/status?order_id=' + encodeURIComponent(id), {
+        headers:{Authorization:'Bearer ' + token},
+        signal:AbortSignal.any([signal, AbortSignal.timeout(70000)])
+      });
+      if (signal.aborted) return;
+      if ([401,403,404,429].includes(response.status)) break;
+      if (!response.ok) throw Error();
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      while (true) {
+        const {done,value} = await reader.read();
+        if (signal.aborted) return;
+        if (done) break;
+        const rows = (buffer + value).split('\n');
+        buffer = rows.pop();
+        for (const row of rows) {
+          if (!row.startsWith('data:')) continue;
+          const {status,minutes} = JSON.parse(row.slice(5));
+          const terminal = ['CANCELLED','DELIVERED'].includes(status);
+          label.textContent = 'Order · ' + status.toLowerCase().replaceAll('_',' ') +
+            (terminal ? '' : ' · ' + minutes + ' min left');
+          if (terminal) {
+            if (status === 'CANCELLED') panel.querySelector('button')?.remove();
+            return;
+          }
+          failures = 0;
+        }
+      }
+    } catch {
+      if (signal.aborted) return;
+      label.textContent = 'Reconnecting to delivery updates…';
+    }
+    if (++failures > 4) break;
+    await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** (failures - 1)));
+  }
+  if (!signal.aborted) label.textContent = 'Updates paused. Ask Genie to track your order.';
+}
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition;
+const mic = $('#mic'), speaker = $('#speaker');
+mic.hidden = !Recognition;
+speaker.hidden = !window.speechSynthesis || !window.SpeechSynthesisUtterance;
+function audioHint(text) {
+  $('#audio').hidden = !text;
+  $('#audio').textContent = text;
+}
+function stopVoice() {
+  const previous = recognition;
+  recognition = null;
+  previous?.abort();
+  mic.setAttribute('aria-pressed', 'false');
+  audioHint('');
+}
+mic.onclick = () => {
+  if (recognition) return stopVoice();
+  window.speechSynthesis?.cancel();
+  try {
+    const input = recognition = new Recognition();
+    input.lang = 'en-IN';
+    input.onresult = event => {
+      if (recognition !== input) return;
+      message.value = (message.value + ' ' + event.results[0][0].transcript).trim().slice(0,600);
+      audioHint('Review your words, then press Send.');
+      message.focus();
+    };
+    input.onerror = () => {
+      if (recognition === input) audioHint('Microphone unavailable. Type your request instead.');
+    };
+    input.onend = () => {
+      if (recognition !== input) return;
+      recognition = null;
+      mic.setAttribute('aria-pressed','false');
+      if ($('#audio').textContent === 'Listening…') audioHint('');
+    };
+    mic.setAttribute('aria-pressed','true');
+    audioHint('Listening…');
+    input.start();
+  } catch {
+    stopVoice();
+    audioHint('Voice unavailable. Type your request instead.');
+  }
+};
+speaker.onclick = () => {
+  const wasOn = speaker.getAttribute('aria-pressed') === 'true';
+  speaker.setAttribute('aria-pressed', String(!wasOn));
+  if (wasOn) window.speechSynthesis.cancel();
+};
+function speak(text) {
+  if (speaker.getAttribute('aria-pressed') !== 'true') return;
+  try {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-IN';
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    audioHint('Read-aloud unavailable. Replies are shown in chat.');
+  }
+}
 showPrefs();
 draw(cart);

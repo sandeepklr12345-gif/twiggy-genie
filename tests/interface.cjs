@@ -21,8 +21,25 @@ async function check(browser, bridge, width, height) {
     await at(selector).click();
     await done();
   }
+  let connections = 0;
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() {
+        if (window.allowVoice) this.onresult({results:[[{transcript:'yes'}]]});
+        else this.onerror({error:'not-allowed'});
+        this.onend();
+      }
+    };
+    window.speechSynthesis.speak = utterance => { window.spoken = utterance.text; };
+  });
   await page.route('https://testserver/**', async route => {
     const request = route.request();
+    if (request.url().includes('/api/genie/status?')) {
+      assert(request.headers().authorization.startsWith('Bearer '));
+      if (++connections === 1) return route.abort();
+      return route.fulfill({contentType:'text/event-stream',
+        body:'data: {"status":"DELIVERED","minutes":0}\n\n'});
+    }
     if (request.url().endsWith('favicon.ico')) return route.fulfill({status:204});
     const result = await bridge({method:request.method(), path:new URL(request.url()).pathname,
       headers:request.headers(), body:request.postData()});
@@ -41,7 +58,16 @@ async function check(browser, bridge, width, height) {
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
   assert(await at('#settings:focus').count());
-  await ask('order rice');
+  await at('#mic').click();
+  assert.match(await at('#audio').textContent(), /unavailable/);
+  await at('#speaker').click();
+  await ask('rice 500 ke andar bina moongfali');
+  assert.match(await page.evaluate(() => window.spoken), /Reply yes/);
+  await page.evaluate(() => {window.allowVoice = true;});
+  await at('#mic').click();
+  assert.equal(await at('#message').inputValue(), 'yes');
+  assert.equal(await at('[data-ask="yes"]').count(), 1);
+  await at('#message').fill('');
   assert.equal(await at('#amount').textContent(), '₹150');
   assert(await at('#message:focus').count());
   const plus = '[aria-label="Increase quantity"]';
@@ -68,6 +94,9 @@ async function check(browser, bridge, width, height) {
   await click(yes);
   assert.equal(await at('#amount').textContent(), '₹0');
   assert.match(await at('#log').textContent(), /placed for/);
+  await at('#delivery').getByText(/delivered/).waitFor();
+  assert.equal(connections, 2);
+  assert.equal(await at('.tool').getByText('place order').count(), 2);
   assert.deepEqual(errors, []);
   console.log(width, 'passed, observed CLS', await page.evaluate(() => window.shifts));
   await page.close();

@@ -32,17 +32,21 @@
       <p>Tell me your budget, tastes and timing.<br>You’ll review the cart before I order.</p>
       <div class="chips">
         <button data-ask="Something spicy under ₹300 in 30 minutes">Spicy under ₹300</button>
-        <button data-ask="Order dosa">Find a dosa</button>
+        <button id="season" data-ask="Order dosa">Find a dosa</button>
         <button data-ask="Order vegetarian food in 30 minutes">Veg in 30 min</button>
       </div>
     </div>
     <div id="log" role="log" aria-label="Messages"></div>
     <div id="loading" hidden role="status"><span id="activity">Checking…</span><div class="skeleton"></div></div>
   </div>
+  <div id="delivery" role="status" hidden></div>
   <div id="actions"></div>
   <div class="composer">
     <div id="prefs"></div>
-    <form id="chat"><input id="message" placeholder="Ask Genie for a dish or an edit…" aria-label="Message" autocomplete="off" maxlength="600" required>
+    <div id="audio" role="status" hidden></div>
+    <form id="chat"><input id="message" placeholder="Ask Genie…" aria-label="Message" autocomplete="off" maxlength="600" required>
+    <button type="button" id="mic" title="Dictate a message" aria-label="Dictate a message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+    <button type="button" id="speaker" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16 9q3 3 0 6M19 6q6 6 0 12"/></svg></button>
     <button class="primary" aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
   </div>
 </article>
