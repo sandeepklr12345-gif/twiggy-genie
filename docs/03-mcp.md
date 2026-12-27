@@ -18,6 +18,6 @@ For the supplied data, try get_menu with `{"restaurant":"R001","destination":{"l
 
 Run `python -m pytest tests/test_mcp.py -q`. This launches an ephemeral Uvicorn server on loopback and uses the official Python SDK client over TCP. It initializes two clients, discovers typed tools, calls all eight, checks REST cart consistency, exercises second approval and rejects unauthorized, stale, expired and replayed requests. With TWIGGY_DATA set it uses the original catalogue. Otherwise it uses synthetic fixtures. For PostgreSQL set EMPTY_MCP_DATABASE_URL to a fresh disposable database, separate from other test databases.
 
-Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. Inspector and public deployment checks remain pending.
+Verified locally with SDK 1.26.0 on SQLite and PostgreSQL 18. The [public client run](https://github.com/sandeepklr12345-gif/twiggy-genie/actions/runs/52079150718) checks the same eight names from MCP Inspector CLI and exercises the tools from the Python SDK over HTTPS. The profile resource `twiggy://me/profile` exposes the authenticated user ID, city, diet, allergens and budget. It omits the address.
 
 The SDK runs in stateless transport mode. User state lives in the database. The adapter allowlists eight functions and checks that each has a typed contract. The MCP server returns sanitized failures. For the protocol definitions read [twiggy/mcp_tools.py](../twiggy/mcp_tools.py). For the actual order transaction read [twiggy/commerce.py](../twiggy/commerce.py).

@@ -84,18 +84,23 @@ For the supplied R001 example expect ₹343 and 10 minutes. Show the preview bef
 
 ## Evaluation
 
-Run in the configured environment with TWIGGY_DATA set. The default evaluation uses a disposable database and never calls a paid provider.
+Run the local checks with TWIGGY_DATA set. The default evaluation uses a disposable database and never calls a paid provider.
 
 ```powershell
 & $python -m pytest -q
 & $python -m scripts.eval_paths --min-passed 8
 & $python -m scripts.evaluate --min-passed 34
+```
+
+The separate [live verification](https://github.com/sandeepklr12345-gif/twiggy-genie/actions/runs/52079150718) uses MCP Inspector CLI for tool discovery and the Python SDK for all eight tool calls. The command below runs the SDK checks on Render, creates two evaluator accounts and places and cancels **one simulated order**. Use it only on a v1 simulation.
+
+```powershell
 & $python -m scripts.smoke_live --base-url https://twiggy-genie-j19y.onrender.com
 ```
 
 | Local run | Task success | Detected violations | Mean calls | Mean latency | p95 latency | Provider fees |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Phase 6 rules replay | 34/40 | 0 | 2.975 | 409 ms | 977 ms | $0 |
+| [Phase 10C rules replay](docs/10-release.md) | 34/40 | 0 | 2.975 | 398 ms | 728 ms | $0 |
 | Phase 5 Qwen before filter fix | 21/40 | 0 | 2.000 | 3,085 ms | 4,403 ms | $0 |
 | Phase 5 Qwen after filter fix | 34/40 | 0 | 2.975 | 2,829 ms | 4,618 ms | $0 |
 

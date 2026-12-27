@@ -1,6 +1,6 @@
 # 09 · Genie extras
 
-Local verification only. See the [release checklist](10-release.md) before demonstrating these features on a public URL.
+The [public client run](https://github.com/sandeepklr12345-gif/twiggy-genie/actions/runs/52079150718) checked Hinglish preview and decline, repeating a previous order with fresh consent and reconnecting to a cancelled order's private status stream. The microphone and speaker tests used simulated browser APIs locally. Physical audio quality remains unverified.
 
 ## Try it in /genie
 

@@ -26,6 +26,16 @@ The review of 6167d63 caught an error hidden by the aggregate score. Partial mat
 
 The [smoke script](../scripts/smoke_live.py) creates two simulated accounts and places and cancels one simulated order. It checks the cart against the preview before placement. Use it only against a simulation.
 
+## 10C · Public client verification
+
+The [external check](https://github.com/sandeepklr12345-gif/twiggy-genie/actions/runs/52079150718) ran after Render deployed [95163bf](https://github.com/sandeepklr12345-gif/twiggy-genie/commit/95163bfbf6711bb9ec57584782a66bcb31707dbe). MCP Inspector CLI listed the eight expected tools. The Python SDK exercised them with two fresh accounts over HTTPS. The run rejected anonymous and revoked credentials, a peanut dish, a meat dish, a closed restaurant, an over-budget cart and missing, foreign, stale and replayed approvals. It checked that R007's injected description stayed out of search results.
+
+An earlier deployment reported success while live chat still included “without peanuts and dairy” in the restaurant name. A [container check](../Dockerfile) now verifies the imported parser before the image ships. When Render provides a valid commit hash, [/healthz](https://twiggy-genie-j19y.onrender.com/healthz) includes the first twelve characters. The client test exercises the original failing request against the public URL.
+
+The SDK placed and cancelled a simulated ₹343 order. A ₹2,401 preview triggered a second challenge and never became an order. The run also checked a Hinglish decline, a fresh preview for “wahi dobara” and owner-only access to the cancelled order's SSE snapshot. The [workflow](../.github/workflows/live.yml) runs on main when the smoke script or workflow changes. Run it manually after a deployment to verify the version currently serving traffic.
+
+Local checks passed 67 tests with the v1 data and a PostgreSQL restore drill. The unchanged 40-case scorer recorded 34 successes, zero detected violations, 2.975 mean calls, 397.55 ms mean, 728.18 ms p95 and $0 provider fees. Cases 5, 6, 15, 20, 29 and 34 remain the catalogue gaps listed in 10A. Additional tests cover coordinated exclusions, trailing venue constraints and preserving the existing cart when choosing an add-on alternative. None of these extra checks changes the score.
+
 ## Before locking links
 
 - Verify a fresh unauthenticated clone of the public repository, install dependencies and seed the exact v1 archive once into persistent storage.
