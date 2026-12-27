@@ -13,9 +13,10 @@
 | [06 · Reliability runbook](06-reliability.md) | Backups, tracing, alerts and deployment recovery | Tested locally, host setup pending |
 | [07A · Checkout and request safety](#phase-7a) | Browser policy, account limits and stricter order constraints | Tested locally |
 | [07B · Performance plan](07-performance.md) | Baseline, queries and caching | Rust search integrated, further optimization planned |
-| [08 · Interface plan](08-interface.md) | Responsive interaction checks | Planned |
-| [09 · Optional features](09-extras.md) | Candidate features and acceptance criteria | Planned |
-| [10 · Release and walkthrough](10-release.md) | Hosting checks and interview demo | Planned |
+| [08 · Interface](08-interface.md) | Responsive interaction checks | Four browser widths tested |
+| [09 · Optional features](09-extras.md) | History, tracking and speech | Speech tested with mocks |
+| [10 · Release and walkthrough](10-release.md) | Initial hosting and interview demo | Historical results |
+| [11–15 and 17 · Integration](11-integration.md) | Agent planning, release evidence, external checks and rollback | 1.1.0 |
 
 Scaling remains a separate decision after measuring demand. The current deployment model assumes one worker. No shared session service, load balancer or background work queue is required for the local demo.
 

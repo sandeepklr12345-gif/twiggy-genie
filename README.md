@@ -53,7 +53,9 @@ Open [Genie](http://127.0.0.1:8000/genie), choose **Start new demo** and try the
 3. “Swap for something less spicy.” Check the replacement and new preview.
 4. Reply “yes” only if the preview is acceptable. “No” leaves the cart unsubmitted.
 
-The demo creates a synthetic Bengaluru evaluator. Use the API for the other five cities. Rules work offline without a model key. [Model configuration](docs/04-genie.md) explains how to use a local or hosted provider and recognize fallback.
+Choose Bengaluru, Chennai, Delhi, Hyderabad, Mumbai or Pune in preferences. Starting another demo keeps your selected preferences and creates a fresh account with an empty cart. Review the city and coordinates before saving.
+
+Try “recommend something filling under 400” and “choose 1”. Recommendations wait for a choice. You can also type “masala dosa 400 rupaye ke andar bina moongfali”. Voice input, where supported, leaves an editable draft. The live service uses rules. [Optional model configuration](docs/04-genie.md) and [the release guide](docs/11-integration.md) explain the boundaries.
 
 ### Get an MCP bearer token
 
@@ -92,7 +94,7 @@ Run the local checks with TWIGGY_DATA set. The default evaluation uses a disposa
 & $python -m scripts.evaluate --min-passed 34
 ```
 
-The separate [live verification](https://github.com/sandeepklr12345-gif/twiggy-genie/actions/runs/52079150718) uses MCP Inspector CLI for tool discovery and the Python SDK for all eight tool calls. The command below runs the SDK checks on Render, creates two evaluator accounts and places and cancels **one simulated order**. Use it only on a v1 simulation.
+The separate [live workflow](https://github.com/sandeepklr12345-gif/twiggy-genie/actions/workflows/live.yml) uses MCP Inspector CLI for discovery and the Python SDK for all eight tools. The SDK command below creates two evaluator accounts and places and cancels **one simulated order**. Use it only on a v1 simulation. Add `--expiry` for a five-minute wait and an expired-preview check.
 
 ```powershell
 & $python -m scripts.smoke_live --base-url https://twiggy-genie-j19y.onrender.com
@@ -100,6 +102,8 @@ The separate [live verification](https://github.com/sandeepklr12345-gif/twiggy-g
 
 | Local run | Task success | Detected violations | Mean calls | Mean latency | p95 latency | Provider fees |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.1.0 rules | 34/40 | 0 | 2.975 | 983.25 ms | 1691.72 ms | $0 |
+| Integration baseline | 34/40 | 0 | 2.975 | 427.32 ms | 786.12 ms | $0 |
 | [Phase 10C rules replay](docs/10-release.md) | 34/40 | 0 | 2.975 | 398 ms | 728 ms | $0 |
 | Phase 5 Qwen before filter fix | 21/40 | 0 | 2.000 | 3,085 ms | 4,403 ms | $0 |
 | Phase 5 Qwen after filter fix | 34/40 | 0 | 2.975 | 2,829 ms | 4,618 ms | $0 |
@@ -110,7 +114,7 @@ The model initially treated “Jain” as a cuisine and eliminated all restauran
 
 ## Verification and operations
 
-The Phase 6 local suite passed 35 tests with the original files and a separate PostgreSQL restore drill enabled. Without the optional inputs, those tests skip. Never point a drill at a working database.
+The integration run passed 133 local tests with the supplied files and disposable PostgreSQL databases. The [24 conversational regressions](tests/test_conversations.py) and eight existing paths are separate from the 40 scored cases. Qwen rows above are historical. No hosted model was used for this release. See [release checks and rollback](docs/11-integration.md).
 
 | Need | Where to look |
 | --- | --- |

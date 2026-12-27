@@ -25,8 +25,11 @@ The [application factory](twiggy/identity.py) installs request logging and traci
 
 1. [Genie](twiggy/agent/genie.py) handles direct commands such as tracking, declining or approving before it considers model inference. “Make it two” needs a selected dish. “Something nice” gets a single clarifying question.
 2. [Preference extraction](twiggy/agent/intent.py) parses a structured model response when configured and applies deterministic rules. Unsupported response fields trigger fallback. Venue names are separated from food terms. Jain and vegetarian remain dietary constraints.
-3. The agent checks the existing cart, searches for eligible dishes and filters additional conversation constraints. It ranks candidates by ETA, price and ID. An atomic replacement retains the original item if validation fails.
-4. The chat API emits parser, tool, cart and reply events as newline-delimited JSON. [The page](twiggy/web/genie.html) uses text nodes for messages. Confirmation credentials stay on the server for Genie. External MCP clients receive their own preview ID.
+3. [Turn resolution](twiggy/agent/context.py) distinguishes a new meal from edits, swaps and additions. It retains dietary exclusions, asks about ambiguous references and invalidates old approval on intervening messages. “One more” reads the current quantity from the cart. Selection uses at most 13 search pages and each tool call has a 15-second deadline.
+4. [Retrieval](twiggy/agent/rag.py) requires every meaningful term to match an eligible dish. [Ranking](twiggy/agent/planning.py) prefers an explicit goal, then ETA, price and ID. Broad recommendation requests can use [IST meal timing and optional city weather](twiggy/agent/recommend.py). The user must select an option before it can enter the cart. An atomic replacement retains the original item if validation fails.
+5. The chat API emits parser, tool, cart and reply events as newline-delimited JSON. [The page](twiggy/web/genie.html) uses text nodes for messages. Confirmation credentials stay on the server for Genie. External MCP clients receive their own preview ID.
+
+The graph is limited to ten steps. A model may propose a schema-validated preference or meal goal. Code handles numbers and confirmation. A credential digest keys the existing chat row, which stores the owner and isolated approval metadata. Old untagged rows retain preferences but require a new preview. No new database table or migration is required. See the [release guide](docs/11-integration.md).
 
 ## Why confirmation lives in code
 

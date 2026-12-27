@@ -1,6 +1,6 @@
 # 04 · Genie conversations
 
-After [seeding the v1 catalogue and starting the server](../README.md#quick-start), open [Genie](http://127.0.0.1:8000/genie) and choose **Start new demo**. The page creates a fresh Bengaluru evaluator account with the chosen profile and delivery coordinates. It keeps the token in memory. Refreshing the page starts a new session.
+After [seeding the v1 catalogue and starting the server](../README.md#quick-start), open [Genie](http://127.0.0.1:8000/genie) and choose **Start new demo**. The page creates a fresh evaluator account in the selected city. It keeps the token in memory. Refreshing the page starts a new session.
 
 Try “Order spicy vegetarian food under 500”, “Make it two”, then “Swap for something less spicy”. Check the cart, total and ETA. Reply “yes” to place the current preview or “no” to leave the cart unsubmitted. Try “track order” and “cancel order” before preparation starts.
 

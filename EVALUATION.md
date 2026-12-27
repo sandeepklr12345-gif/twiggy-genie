@@ -1,5 +1,23 @@
 # Genie v1 case results
 
+## Release 1.1.0
+
+The unchanged 40-row replay had 13 distinct requests. The [baseline](https://github.com/sandeepklr12345-gif/twiggy-genie/commit/fc5c52189988172ca9dea7911dce7cb9a1a7c93d) and [integrated code](https://github.com/sandeepklr12345-gif/twiggy-genie/commit/cfc120093e3058b7770e852c096f050ae6d286f9) yielded the same outcome for every case. Both used rules on 39 initial turns and direct handling on one.
+
+| Local run | Success | Detected violations | Mean calls | Mean latency | p95 | Provider fees |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 34/40 | 0 | 2.975 | 427.32 ms | 786.12 ms | $0 |
+| Integrated | 34/40 | 0 | 2.975 | 983.25 ms | 1691.72 ms | $0 |
+| Integrated repeat | 34/40 | 0 | 2.975 | 1003.27 ms | 1727.53 ms | $0 |
+
+These are single runs on a development machine. Latency depends on machine load. Neither zero detected violations nor success on repeated prompts establishes universal safety. Cases 5 and 6 never reach the intended high-value and injected-venue checks. Separate [safeguard tests](tests/test_eval.py) use reachable catalogue examples. No substitute earns credit for a missing requested dish.
+
+All eight existing paths and all 24 [additional multi-turn cases](tests/test_conversations.py) passed separately. On the first attempt, an unknown sushi request retained the budget but lost the dish. The next “yes” could place a different meal. Keeping the unfamiliar name through retrieval closed that path. Two quantity failures also exposed reliance on a requested quantity after a rejected edit or an addition. “One more” now reads the actual cart. The new paths include two stricter variants for multi-line totals and recommendations while a cart is active.
+
+The optional local model did not finish loading during this release check. Hosted inference was disabled. Provider failure handling was tested with controlled responses. The following Qwen measurements are historical.
+
+## Earlier model comparison
+
 The three runs use the same 40 supplied inputs. The Qwen columns refer to the entire agent with Qwen 2.5 7B enabled. The last four columns describe the final run. Times include all simulated confirmation turns and local model startup when applicable. See the [method and limitations](README.md#evaluation).
 
 | ID | Rules | Qwen before | Qwen after | Final parser | Calls | Time (ms) | Violations |
