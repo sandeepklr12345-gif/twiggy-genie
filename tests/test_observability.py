@@ -26,7 +26,10 @@ def test_monitoring(tmp_path, monkeypatch, caplog):
     trace_provider.add_span_processor(processor)
     caplog.set_level(logging.INFO, logger="twiggy.requests")
     with TestClient(app) as api:
-        assert api.get("/healthz").status_code == 200
+        monkeypatch.setenv("RENDER_GIT_COMMIT", "invalid")
+        assert api.get("/healthz").json() == {"alive": True}
+        monkeypatch.setenv("RENDER_GIT_COMMIT", "abcde12345" * 4)
+        assert api.get("/healthz").json() == {"alive": True, "revision": "abcde12345ab"}
         assert api.get("/readyz").status_code == 503
         sample.seed(create_engine(url))
         assert api.get("/readyz").status_code == 200

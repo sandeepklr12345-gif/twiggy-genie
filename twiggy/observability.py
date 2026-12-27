@@ -107,6 +107,9 @@ def install(app, public, engine):
 
     @app.get("/healthz")
     def health():
+        revision = os.getenv("RENDER_GIT_COMMIT", "")
+        if len(revision) == 40 and all(c in "0123456789abcdef" for c in revision):
+            return {"alive": True, "revision": revision[:12]}
         return {"alive": True}
 
     @app.get("/readyz")
