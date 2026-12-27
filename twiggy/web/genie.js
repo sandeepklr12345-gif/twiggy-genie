@@ -3,6 +3,14 @@ const $ = selector => document.querySelector(selector);
 const profile = $('#profile'), modal = $('dialog'), message = $('#message');
 const money = value => '₹' + value.toLocaleString('en-IN');
 const empty = {items: [], total: 0};
+const CITIES = {
+  Bengaluru: {lat: 13.04221, lon: 77.61355},
+  Chennai: {lat: 13.06893, lon: 80.27467},
+  Delhi: {lat: 28.62248, lon: 77.21457},
+  Hyderabad: {lat: 17.38923, lon: 78.48036},
+  Mumbai: {lat: 19.05897, lon: 72.87822},
+  Pune: {lat: 18.51159, lon: 73.87447},
+};
 let settings = Object.fromEntries(new FormData(profile));
 let token, busy = false, cart = empty, timer, recent = false, uncertain = false;
 
@@ -21,8 +29,10 @@ function action(label, ask, style) {
 }
 
 function showPrefs() {
+  const city = settings.city || 'Bengaluru';
   const diet = profile.elements.diet.selectedOptions[0].text;
-  $('#prefs').textContent = ['Bengaluru', diet, money(+settings.budget),
+  $('#city').textContent = city;
+  $('#prefs').textContent = [city, diet, money(+settings.budget),
     settings.allergens.trim() ? 'Avoid ' + settings.allergens : 'No exclusions'].join(' · ');
 }
 
@@ -68,6 +78,7 @@ function controls(active) {
       (button.id === 'preview' && !cart.items.length);
   }
   message.readOnly = active;
+  for (const field of profile.querySelectorAll('input, select')) field.disabled = active;
   $('#loading').hidden = !active || modal.open;
   $('#cart').setAttribute('aria-busy', String(active));
 }
@@ -78,13 +89,21 @@ function line(text, kind = 'reply') {
 }
 
 async function start(p) {
+  const city = p.city || 'Bengaluru';
   const response = await fetch('/api/eval/token', {
     signal: AbortSignal.timeout(15000), method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({city:'Bengaluru', budget:+p.budget, diet:p.diet,
+    body:JSON.stringify({city, budget:+p.budget, diet:p.diet,
       allergens:p.allergens.split(',').map(x => x.trim()).filter(Boolean)})
   });
   if (!response.ok) throw Error();
-  token = (await response.json()).token;
+  const prior = token, next = (await response.json()).token;
+  if (!next) throw Error();
+  token = next;
+  if (prior) {
+    // Retire only the previous demo credential, independent of any signed-in cookie.
+    void fetch('/api/logout', {method:'POST', credentials:'omit',
+      headers:{Authorization:'Bearer ' + prior}, signal:AbortSignal.timeout(5000)}).catch(() => {});
+  }
   if (!modal.open) return;
   tracking?.abort();
   $('#delivery').hidden = true;
@@ -101,18 +120,29 @@ async function start(p) {
 $('#settings').onclick = () => {
   stopVoice();
   for (const [key,value] of Object.entries(settings)) profile.elements[key].value = value;
+  $('#point-label').textContent = (settings.city || 'Bengaluru') + ' delivery point';
   $('#issue').textContent = '';
   modal.showModal();
+};
+profile.elements.city.onchange = () => {
+  const city = profile.elements.city.value;
+  const point = CITIES[city];
+  if (point) {
+    profile.elements.lat.value = point.lat;
+    profile.elements.lon.value = point.lon;
+  }
+  $('#point-label').textContent = city + ' delivery point';
 };
 $('#close').onclick = () => modal.close();
 modal.oncancel = event => { if (busy) event.preventDefault(); };
 profile.onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
+  const draft = Object.fromEntries(new FormData(profile));
   controls(true);
   $('#issue').textContent = 'Starting demo…';
   try {
-    await start(Object.fromEntries(new FormData(profile)));
+    await start(draft);
     message.value = '';
     modal.close();
   } catch {
@@ -252,8 +282,8 @@ document.addEventListener('click', event => {
 const hour = Number(new Intl.DateTimeFormat('en-GB', {
   timeZone:'Asia/Kolkata', hour:'2-digit', hourCycle:'h23'
 }).format(new Date()));
-const meal = hour < 6 ? 'Late-night rice' : hour < 11 ? 'Breakfast dosa' :
-  hour < 16 ? 'Lunch biryani' : hour < 19 ? 'Evening samosa' : 'Dinner paneer';
+const meal = hour < 5 ? 'Late-night rice' : hour < 11 ? 'Breakfast dosa' :
+  hour < 16 ? 'Lunch biryani' : hour < 19 ? 'Evening dosa' : 'Dinner paneer';
 $('#season').textContent = meal;
 $('#season').dataset.ask = 'Order ' + meal.split(' ').pop();
 
