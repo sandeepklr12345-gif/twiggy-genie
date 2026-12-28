@@ -4,6 +4,8 @@
 
 Order from a six-city food catalogue through Genie chat or an MCP client. Both use the same commerce service to enforce dietary preferences, allergens, budget and checkout approval. Orders and delivery are simulated.
 
+<img src="https://raw.githubusercontent.com/sandeepklr12345-gif/sandeepklr12345-gif/58e17ee3f0b63732ab9feb02069dbad16c84ff58/metro/routes/market.svg" width="100%" alt="" />
+
 [Architecture](ARCHITECTURE.md) · [Phase guide](docs/README.md) · [Evaluation results](EVALUATION.md) · [Operations](docs/06-reliability.md)
 
 **Live demo** · [Open Genie](https://twiggy-genie-j19y.onrender.com/) · [Check readiness](https://twiggy-genie-j19y.onrender.com/readyz)
